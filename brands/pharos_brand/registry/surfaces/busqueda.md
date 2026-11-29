@@ -53,8 +53,11 @@ controles con dos verbos: «Filtrar» y «Buscar».
 - **Identidad mínima en toda superficie (D24):** donde se traigan datos de UN paciente se muestra,
   como mínimo, nombre, tipo y número de documento, fecha de nacimiento y edad, y el número de
   orden cuando aplica. Siempre con `IdentidadPaciente`. Enmascarada muestra iniciales, documento
-  `•••`+3 y **sólo el año** de nacimiento (`••/••/1980`), para distinguir homónimos. Lo que la
-  fuente no trae dice «sin dato», nunca queda en blanco.
+  `•••`+3, orden `•••`+3 y **sólo el año** de nacimiento (`••/••/1980`), para distinguir
+  homónimos. La **edad** sale siempre del nacimiento, en la unidad que sirve: días bajo 1 mes,
+  meses bajo 2 años, años desde ahí; la de la fuente (`edadFuente`) sólo si no hay fecha. Lo
+  que la fuente no trae dice «sin dato», nunca queda en blanco. La confirmación de liberar
+  lleva la identidad completa: es el acto que se firma.
 
 ## Al adoptar
 
