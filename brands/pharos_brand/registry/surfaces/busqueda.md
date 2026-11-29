@@ -36,6 +36,9 @@ controles con dos verbos: «Filtrar» y «Buscar».
   en `America/Bogota`, sin ventana máxima (D21): sólo avisa si es amplio.
 - **`components/ui/multi-select/MultiSelectBuscable.vue`** — escoger varias con búsqueda por texto y
   por varias claves; cada opción dice por qué coincidió. Ancho fijo (`anchoClase`).
+- **`components/ui/identidad-paciente/`** + **`lib/busqueda/identidad.ts`** — la identidad mínima
+  del paciente en una línea (D24): nombre · documento · nacimiento · edad · orden (si aplica).
+  Props `paciente`, `revelado`, `orden`, `tono`.
 - **`lib/busqueda/`** — tipos, plegado, llave de nombre (porte exacto de `name_key()` de lab-qc),
   enmascarado, tipos de documento, estados, textos con «tú», examen por claves.
 
@@ -47,6 +50,11 @@ controles con dos verbos: «Filtrar» y «Buscar».
 - `useBuscador` recuerda la última búsqueda **en memoria** para volver atrás: vence a los 10 min y
   la app **llama a `olvidarBusquedas()` al cerrar sesión o cambiar de usuario**.
 - Datos nuevos del servidor llegan enmascarados aunque antes se hubiera revelado.
+- **Identidad mínima en toda superficie (D24):** donde se traigan datos de UN paciente se muestra,
+  como mínimo, nombre, tipo y número de documento, fecha de nacimiento y edad, y el número de
+  orden cuando aplica. Siempre con `IdentidadPaciente`. Enmascarada muestra iniciales, documento
+  `•••`+3 y **sólo el año** de nacimiento (`••/••/1980`), para distinguir homónimos. Lo que la
+  fuente no trae dice «sin dato», nunca queda en blanco.
 
 ## Al adoptar
 
@@ -56,6 +64,7 @@ controles con dos verbos: «Filtrar» y «Buscar».
   `checkbox`, `popover`) y de `ui/icon`.
 - `BuscadorEnLinea` crece con el espacio de la barra por container query: pon `@container` en la
   barra que lo contiene. Sin él se queda en 15rem.
+- `DateRangeCompacto` acepta `textoVacio`: como filtro de lo que ya ves, «Todas las fechas».
 - Una barra fija debe usar el relleno de SU contenedor con scroll (en el Playground, `-top-6`).
 - El portón `check-search-contract` (aviso → falla por app al migrar, D12) es la tarea 3.2 del plan;
   todavía no existe.

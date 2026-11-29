@@ -12,7 +12,11 @@ import type { RangoFechas } from './atajos'
 import { etiquetaAtajo, ZONA } from './atajos'
 import { today } from '@internationalized/date'
 
-const props = defineProps<{ avisoAmplioDesdeDias?: number }>()
+const props = defineProps<{
+  avisoAmplioDesdeDias?: number
+  /** Qué dice el botón sin fechas. Como filtro de lo que ves: «Todas las fechas». */
+  textoVacio?: string
+}>()
 const modelo = defineModel<RangoFechas>({ default: () => ({ desde: null, hasta: null }) })
 const emit = defineEmits<{ 'update:valido': [valido: boolean] }>()
 // La validez sale del modelo, no del panel: el panel sólo existe abierto, y un valor
@@ -27,7 +31,7 @@ function corta(iso: string | null): string {
 }
 const resumen = computed(() => {
   const { desde, hasta } = modelo.value
-  if (!desde && !hasta) return 'Escoge las fechas'
+  if (!desde && !hasta) return props.textoVacio ?? 'Escoge las fechas'
   const fechas = desde === hasta ? corta(desde) : `${corta(desde)} – ${corta(hasta)}`
   const atajo = etiquetaAtajo(modelo.value)
   // Con atajo, el botón dice sólo el atajo («Últimos 7 días») y las fechas van al `title`:
