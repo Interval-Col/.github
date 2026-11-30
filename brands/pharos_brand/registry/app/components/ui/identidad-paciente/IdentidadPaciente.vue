@@ -8,13 +8,13 @@
 // `lib/busqueda/identidad.ts` en celdas propias: mismos textos, mismo orden.
 import { computed } from 'vue'
 import {
-  textoDocumento, textoEdad, textoNacimiento, textoNombre, type IdentidadPaciente,
+  textoDocumento, textoEdad, textoNacimiento, textoNombre, textoOrden, type IdentidadPaciente,
 } from '../../../lib/busqueda/identidad'
 
 const props = withDefaults(defineProps<{
   paciente: IdentidadPaciente
   revelado?: boolean
-  /** Número de orden, cuando la pantalla es de una orden. Se muestra completo: no es del paciente. */
+  /** Número de orden, cuando la pantalla es de una orden. Oculto como el documento: •••+3. */
   orden?: string | null
   /** `fuerte` para el encabezado de una pantalla de paciente; `normal` para filas. */
   tono?: 'fuerte' | 'normal'
@@ -24,6 +24,7 @@ const partes = computed(() => [
   textoDocumento(props.paciente, props.revelado),
   textoNacimiento(props.paciente, props.revelado),
   textoEdad(props.paciente),
+  ...(props.orden ? [textoOrden(props.orden, props.revelado)] : []),
 ])
 </script>
 
@@ -34,7 +35,6 @@ const partes = computed(() => [
     </span>
     <span class="text-xs tabular-nums text-muted-foreground">
       <template v-for="(p, i) in partes" :key="i"><span v-if="i" aria-hidden="true"> · </span>{{ p }}</template>
-      <template v-if="orden"><span aria-hidden="true"> · </span>Orden <span class="font-data text-foreground">{{ orden }}</span></template>
     </span>
   </span>
 </template>
