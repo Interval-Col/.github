@@ -256,6 +256,8 @@ COMPANIONS=(
   "components/ui/multi-select/MultiSelect.vue:components/ui/button/Button.vue"
   "components/ui/multi-select/MultiSelect.vue:components/ui/button/index.ts"
   "components/ui/multi-select/MultiSelect.vue:lib/utils.ts"
+  # IdentidadPaciente reads the reveal context; without it the import breaks.
+  "components/ui/identidad-paciente/IdentidadPaciente.vue:composables/useRevelado.ts"
   # MapaBase (RFC 0043 R1): its types and barrel, the pure lib it draws from, and the Button
   # and Icon of its Mapa/Tabla toggle. The npm deps (maplibre-gl, pmtiles, @protomaps/basemaps)
   # are the adopting app's own `pnpm add` — see mapa-base.md.
