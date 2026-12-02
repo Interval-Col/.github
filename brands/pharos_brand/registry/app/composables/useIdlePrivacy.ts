@@ -21,7 +21,8 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
  *    ESE dueño: `isRevealed(key)` pasa a true para él y los demás siguen tapados.
  *  - El token es OPACO (`tokenFor(key)`): la clave nunca queda en el DOM.
  *  - Un clic dentro de un modal sin `data-revelar` propio revela al ÚLTIMO dueño con el que
- *    se interactuó, que es quien abrió el modal.
+ *    se interactuó, que es quien abrió el modal. Un clic fuera de todo dueño y de todo modal
+ *    lo olvida: el modal que abra no es de nadie.
  *  - Inactividad, `blur`, pestaña oculta y `maskNow()` tapan TODO y suben `maskEpoch`.
  *  - `data-no-revelar` excluye un control (el propio botón de ocultar).
  *  - `keepOnly(keys)` conserva a los revelados que sigan en pantalla tras una recarga.
@@ -134,6 +135,8 @@ export function useIdlePrivacy(options?: IdlePrivacyOptions) {
     let token = owner?.getAttribute(REVELAR_ATTR) ?? null
     if (token) lastToken = token
     else if (target.closest(DIALOG_SELECTOR)) token = lastToken
+    // Fuera de todo dueño y de todo modal: el modal que abra este clic no es de nadie.
+    else lastToken = null
     const patientKey = token ? keyByToken.get(token) : undefined
     if (patientKey) revealOne(patientKey)
   }
@@ -158,13 +161,16 @@ export function useIdlePrivacy(options?: IdlePrivacyOptions) {
     if (document.hidden) maskNow()
   }
 
-  const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const
+  // `scroll` no burbujea: va en captura para oír también los contenedores con `overflow`.
+  // Los demás NO: un control con `@pointerdown.stop` no debe contar como actividad.
+  const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart'] as const
   const REVEAL_EVENTS = ['pointerdown', 'keydown'] as const
 
   onMounted(() => {
     for (const event of ACTIVITY_EVENTS) {
       window.addEventListener(event, onActivity, { passive: true })
     }
+    window.addEventListener('scroll', onActivity, { capture: true, passive: true })
     if (!revelarConActividad) {
       // En captura: corre ANTES del clic que abre un modal, así el modal ya nace revelado.
       for (const event of REVEAL_EVENTS) {
@@ -173,13 +179,16 @@ export function useIdlePrivacy(options?: IdlePrivacyOptions) {
     }
     window.addEventListener('blur', onWindowBlur)
     document.addEventListener('visibilitychange', onVisibilityChange)
-    scheduleMask()
+    // Montada en una pestaña ya oculta no hay transición que enmascare: se tapa aquí.
+    if (document.hidden) maskNow()
+    else scheduleMask()
   })
 
   onBeforeUnmount(() => {
     for (const event of ACTIVITY_EVENTS) {
       window.removeEventListener(event, onActivity)
     }
+    window.removeEventListener('scroll', onActivity, { capture: true })
     for (const event of REVEAL_EVENTS) {
       window.removeEventListener(event, onRevealIntent, { capture: true })
     }
