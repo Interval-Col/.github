@@ -266,11 +266,11 @@ y no se va antes de que lo lea.
 
 | Caso | Dónde | Cómo |
 |---|---|---|
-| 1. Un dato de un campo está mal o falta | **En el campo** | Borde y texto debajo, en `--status-danger`. Al enviar, foco en el primer campo con error. **Sin toast.** |
+| 1. Un dato de un campo está mal o falta | **En el campo** | Borde y texto debajo, en `--status-error`. Al enviar, foco en el primer campo con error. **Sin toast.** |
 | 2. La acción del formulario o del diálogo no se pudo hacer (409, 422 de negocio) | **Aviso fijo junto al botón**, dentro del formulario o del diálogo | `role="alert"`. Se queda hasta que la persona cambie algo, y dice qué hacer («Ese médico ya tiene cita a las 10:00: elige otra hora»). En un diálogo va fuera del `DialogBody`, entre el cuerpo y el pie. |
 | 3. La acción salió bien y el cambio **se ve** | **Ningún mensaje** | El cambio es la confirmación: la fila cambia de color, aparece el chip, se mueve la hora. |
 | 4. La acción salió bien y el cambio **no se ve** (se envió un mensaje, se generó un PDF) | **Toast de éxito** corto | Unos 4 s. Nunca para errores. |
-| 5. Un estado que dura (simulado, fuente caída, dato faltante, en verificación) | **Aviso fijo en la página**, arriba del contenido que afecta | Ámbar (`--status-warning`) si no bloquea, rojo (`--status-danger`) si bloquea. Plegable si es largo. **Nunca toast.** |
+| 5. Un estado que dura (simulado, fuente caída, dato faltante, en verificación) | **Aviso fijo en la página**, arriba del contenido que afecta | Ámbar (`--status-warning`) si no bloquea, rojo (`--status-error`) si bloquea. Plegable si es largo. **Nunca toast.** |
 | 6. Falla de red o del servidor que no viene de lo que hizo la persona | **Toast de error que no se cierra solo**, con «Reintentar» | Si la pantalla quedó a medias, además un aviso fijo: «No se pudo cargar X». |
 | 7. Confirmar algo que no se deshace | **Diálogo de confirmación** | El botón dice el verbo («Cancelar cita»), no «Aceptar». **Nunca `confirm()` ni `alert()` del navegador.** |
 
