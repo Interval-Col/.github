@@ -250,6 +250,29 @@ service, etc.). A 1:1 frontend↔backend pair is **not** one — it goes same-or
 > Migration in progress of the 1:1 pairs still on cross-origin → same-origin. Tracking +
 > step-by-step guide (internal): `Interval-Col/operations#29`.
 
+## Diálogos — nunca más altos que la ventana
+
+`DialogContent` trae por defecto `max-h-[calc(100dvh-2rem)]` y `overflow-y-auto`: ningún
+diálogo se sale de la pantalla, y si no cabe, hace scroll entero. Cuando el formulario es
+largo, envuelve el cuerpo en `<DialogBody>`: el encabezado y el pie (los botones) quedan fijos
+y solo se desplaza el cuerpo.
+
+```vue
+<DialogContent class="sm:max-w-2xl">
+  <DialogHeader><DialogTitle>Nueva cita</DialogTitle></DialogHeader>
+  <DialogBody> <!-- los campos --> </DialogBody>
+  <DialogFooter> <!-- Cancelar · Guardar --> </DialogFooter>
+</DialogContent>
+```
+
+- Un aviso que debe quedar a la vista (el error del envío) va **fuera** del `DialogBody`,
+  entre el cuerpo y el pie.
+- Una lista desplegable dentro de un diálogo va **con portal** (`Select`, `Popover`,
+  `MultiSelect` y `SearchableSelect` ya lo traen) o **en el flujo**, como `EntityLookup`.
+  Una lista `absolute` sin portal queda atrapada en el scroll del diálogo.
+- No repitas `flex max-h-[…] flex-col` + `min-h-0 flex-1 overflow-y-auto` a mano: es lo que
+  hace `<DialogBody>`.
+
 ## Mensajes de error — Voz de marca
 ```ts
 // ✅ Tono Pháros — empático, claro, en la voz del usuario
