@@ -4,7 +4,10 @@
 # Por defecto SOLO AVISA (enforce: false). El promote se lleva todo develop, así que un
 # check que bloquee frena también a quien sí necesita desplegar. La regla de fondo es otra:
 # lo que no está listo entra apagado detrás de una bandera, y lo enciende quien lo hizo
-# (BRANCHING-AND-DEPLOY.md §Lo que no está listo entra apagado).
+# (BRANCHING-AND-DEPLOY.md §What is not ready ships switched off).
+#
+# El aviso sale en el resumen del job y como UN comentario fijo en el PR de promote, que se
+# actualiza en cada corrida (un check verde nadie lo abre).
 #
 # Caller:
 #
@@ -14,12 +17,17 @@
 #       types: [opened, synchronize, reopened, edited]   # edited: al marcar una casilla
 #   jobs:
 #     promote-gate:
-#       permissions: { contents: read, pull-requests: read }
+#       permissions: { contents: read, pull-requests: write }
 #       uses: Interval-Col/.github/.github/workflows/promote-gate.yml@main
 #
 # Sin bloque `permissions:` a propósito: un reutilizable solo puede rebajar el token del
-# caller. Este necesita contents: read (el historial) y pull-requests: read (etiquetas y
-# cuerpo del PR).
+# caller. Este necesita, en el job del caller, contents: read (el historial) y
+# pull-requests: write (leer etiquetas y cuerpo, y escribir el comentario). Con pull-requests: read el check corre igual: el comentario no se publica,
+# queda un warning y el aviso sigue en el resumen del job.
+#
+# `script-ref` (default main) dice de qué rama de este repo se baja el script; sirve para
+# probar un cambio desde un PR de prueba antes de mergearlo aquí. Ese caller de prueba apunta
+# a la rama en los dos lados: `uses: …/promote-gate.yml@<rama>` y `with: script-ref: <rama>`.
 #
 # Self-hosted por el tope de $0 en Actions, como db-tenant-check. Sin secretos.
 
@@ -43,6 +51,11 @@ on:
         type: string
         required: false
         default: bloquea-promote
+      script-ref:
+        description: ref of Interval-Col/.github to read scripts/promote-gate.sh from (for testing a change)
+        type: string
+        required: false
+        default: main
 
 jobs:
   promote-gate:
@@ -54,7 +67,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Interval-Col/.github
-          ref: main
+          ref: ${{ inputs.script-ref }}
           path: .promote-gate-org
           sparse-checkout: scripts/promote-gate.sh
           sparse-checkout-cone-mode: false
