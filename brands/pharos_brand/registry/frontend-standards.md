@@ -272,6 +272,34 @@ y solo se desplaza el cuerpo.
   Una lista `absolute` sin portal queda atrapada en el scroll del diálogo.
 - No repitas `flex max-h-[…] flex-col` + `min-h-0 flex-1 overflow-y-auto` a mano: es lo que
   hace `<DialogBody>`.
+- **`<DialogBody>` va como hijo directo de `DialogContent`.** `DialogContent` lo reconoce
+  con `has-[>[data-slot=dialog-body]]`, y ese selector solo mira los hijos directos. Si un
+  `<form>` envuelve el cuerpo y el pie, no lo ve. En ese caso el diálogo queda en `grid` con
+  scroll entero, y los botones se van con el contenido. `class="contents"` en el `<form>`
+  tampoco sirve, porque `:has()` mira el árbol del DOM y no cómo se pinta. Pon el `<form>`
+  dentro del `DialogBody` y une el botón del pie con el atributo `form`:
+
+  ```vue
+  <DialogContent>
+    <DialogHeader><DialogTitle>Nueva cita</DialogTitle></DialogHeader>
+    <DialogBody>
+      <form id="nueva-cita" @submit.prevent="guardar"> <!-- los campos --> </form>
+    </DialogBody>
+    <DialogFooter>
+      <Button type="submit" form="nueva-cita">Guardar</Button>
+    </DialogFooter>
+  </DialogContent>
+  ```
+
+### `DialogBody` o `DialogScrollContent`
+
+| Usa | Cuando | Qué hace |
+|---|---|---|
+| `DialogContent` + `<DialogBody>` | El diálogo tiene acciones: un formulario, una confirmación, una lista para elegir. | El encabezado y los botones quedan fijos y solo se desplaza el cuerpo. La persona siempre ve cómo terminar. |
+| `DialogScrollContent` | El diálogo es para leer de arriba a abajo y casi no tiene acciones: un documento, unas condiciones, una vista previa larga. | El diálogo crece con el contenido y lo que se desplaza es el fondo oscuro (`DialogOverlay` con `overflow-y-auto`), como una página. El título y los botones se van con el scroll. |
+
+Ante la duda, `DialogBody`. Si un diálogo con «Guardar» o «Confirmar» usa
+`DialogScrollContent`, la persona tiene que bajar hasta el final para encontrar el botón.
 
 ## Mensajes de error — Voz de marca
 ```ts
