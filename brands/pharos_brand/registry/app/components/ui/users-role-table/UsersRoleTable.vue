@@ -14,8 +14,14 @@
 //   • currentUsername — for self-protection (can't change/delete your own row);
 //                     defaults to the shared pharosAuth session store.
 //
+//   • showCreateForm — default true. false hides the built-in «Agregar usuario»
+//                     form so the app can render its own (e.g. in a Popover) in
+//                     the `toolbar` slot, which receives the same form state.
+//   • filterText / roleFilter — optional row filter (username/notes substring;
+//                     role in list). Empty (default) = no filter, nothing changes.
+//
 //   <UsersRoleTable :api="admin" default-role="viewer" />
-import { onMounted, ref, computed } from 'vue'
+import { onMounted, ref, computed, reactive } from 'vue'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
@@ -42,10 +48,16 @@ const props = withDefaults(defineProps<{
   adminRoleName?: string
   defaultRole?: string
   currentUsername?: string
+  showCreateForm?: boolean
+  filterText?: string
+  roleFilter?: string[]
 }>(), {
   adminRoleName: 'admin',
   defaultRole: 'viewer',
   currentUsername: '',
+  showCreateForm: true,
+  filterText: '',
+  roleFilter: () => [],
 })
 
 const auth = usePharosAuthStore()
@@ -66,6 +78,17 @@ const roleOptions = computed(() =>
     .map(r => ({ value: r.role, label: r.label })),
 )
 const roleLabel = (r: string) => roleDefs.value.find(d => d.role === r)?.label ?? r
+
+// Optional filter over the loaded rows. With both props empty (the default) it
+// returns `rows` untouched, so current consumers render exactly as before.
+const visibleRows = computed(() => {
+  const q = props.filterText.trim().toLowerCase()
+  if (!q && props.roleFilter.length === 0) return rows.value
+  return rows.value.filter(r =>
+    (!q || r.username.toLowerCase().includes(q) || (r.notes ?? '').toLowerCase().includes(q))
+    && (props.roleFilter.length === 0 || props.roleFilter.includes(r.role)),
+  )
+})
 
 const newUsername = ref('')
 const newRole = ref<string>(props.defaultRole)
@@ -138,7 +161,16 @@ async function remove(row: PharosUserRole) {
   }
 }
 
+// Same form state + action the built-in form uses, for a consumer-rendered form.
+const form = reactive({
+  get username() { return newUsername.value }, set username(v: string) { newUsername.value = v },
+  get role() { return newRole.value }, set role(v: string) { newRole.value = v },
+  get notes() { return newNotes.value }, set notes(v: string) { newNotes.value = v },
+})
+const canAdd = computed(() => !!newUsername.value.trim())
+
 onMounted(load)
+defineExpose({ add, reload: load, roleOptions })
 </script>
 
 <template>
@@ -167,7 +199,11 @@ onMounted(load)
       </p>
     </slot>
 
-    <section class="bg-card rounded-md p-6 shadow-sm mb-6 shrink-0">
+    <!-- Optional: the app's own one-line bar (filter, role filter, «Agregar» in a
+         Popover…). Empty by default. -->
+    <slot name="toolbar" :form="form" :role-options="roleOptions" :can-add="canAdd" :add="add" :count="visibleRows.length" :total="rows.length" />
+
+    <section v-if="showCreateForm" class="bg-card rounded-md p-6 shadow-sm mb-6 shrink-0">
       <h2 class="text-lg font-semibold text-foreground mb-4">Agregar usuario</h2>
       <div class="flex items-end flex-wrap gap-4">
         <div class="flex flex-col gap-1.5">
@@ -201,6 +237,7 @@ onMounted(load)
     <section class="flex min-h-0 flex-1 flex-col">
       <div v-if="loading" class="px-4 py-3 rounded-md mb-4 text-sm">Cargando…</div>
       <div v-else-if="rows.length === 0" class="px-4 py-3 rounded-md mb-4 text-sm">Sin usuarios registrados.</div>
+      <div v-else-if="visibleRows.length === 0" class="px-4 py-3 rounded-md mb-4 text-sm">Ningún usuario coincide con el filtro.</div>
       <div v-else class="min-h-0 overflow-auto rounded-lg border border-border bg-card [&>div]:overflow-visible [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card">
         <Table class="w-full text-sm">
           <TableHeader>
@@ -213,7 +250,7 @@ onMounted(load)
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-for="row in rows" :key="row.id" class="hover:bg-background">
+            <TableRow v-for="row in visibleRows" :key="row.id" class="hover:bg-background">
               <TableCell class="px-4 py-2.5 text-foreground font-medium">
                 {{ row.username }}
                 <Badge v-if="row.username === myUsername" variant="secondary" class="ml-2 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide">tú</Badge>
