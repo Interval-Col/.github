@@ -53,7 +53,11 @@ jobs:
     # catches the other direction: local hand-edits.) Interval-Col/.github is
     # PUBLIC, so no token is needed to read the current registry.
     steps:
+      # fetch-depth 2: en una PR el checkout es el commit de merge, y su primer padre es la
+      # base. `git diff HEAD^1 HEAD` da exactamente lo que cambia la PR (ver el paso del gate).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - name: Checkout Pháros registry (public — no token)
         uses: actions/checkout@v7
@@ -69,4 +73,13 @@ jobs:
       - name: Freshness gate — compare adopted files to the registry HEAD
         # monorepo apps set working-directory to their FE dir (same as above)
         working-directory: .
-        run: node scripts/check-registry-fresh.mjs "$GITHUB_WORKSPACE/.pharos-registry/brands/pharos_brand/registry/app"
+        # En una PR sólo frena si la PR toca la copia del registry: si no, el atraso es de
+        # develop (el registry se movió) y sale como advertencia. En push a develop/main
+        # juzga completo. Porqué, en scripts/check-registry-fresh.mjs (--pr-files).
+        run: |
+          set --
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/pr-files.txt"
+            set -- --pr-files "$RUNNER_TEMP/pr-files.txt"
+          fi
+          node scripts/check-registry-fresh.mjs "$GITHUB_WORKSPACE/.pharos-registry/brands/pharos_brand/registry/app" "$@"

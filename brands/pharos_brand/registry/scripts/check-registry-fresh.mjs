@@ -16,12 +16,13 @@
 // Fix = re-run scripts/sync-pharos-registry.sh (or merge the re-sync bot's PR),
 // which refreshes both the copy AND the manifest.
 //
-// Self-contained (node:fs + node:crypto). REPO_ROOT (the dir containing app/) =
+// Self-contained (node:fs + node:crypto; node:child_process sólo para `git` con --pr-files). REPO_ROOT (the dir containing app/) =
 // resolve(HERE, '..'); registry app dir = argv[2] (REQUIRED). Skips cleanly with
 // no manifest (an app that hasn't adopted the drift/freshness gates yet).
 // =============================================================================
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { dirname, resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -30,7 +31,31 @@ const REPO_ROOT = resolve(HERE, '..')
 const manifestPath = resolve(REPO_ROOT, 'app', 'assets', 'pharos-registry.sha256')
 
 const registryApp = process.argv[2]
-if (!registryApp) {
+
+// ── En una PR, sólo frena lo que la PR toca (desde 2026-12-10) ───────────────────
+// `--pr-files <archivo>`: la lista de rutas que cambia la PR (una por línea, relativas a la
+// raíz del repo; el workflow la saca con `git diff --name-only HEAD^1 HEAD` sobre el merge).
+// El registry vive en `main` de Interval-Col/.github y se mueve solo: cuando cambia, el
+// `develop` de cada app queda atrás DE GOLPE, y toda PR abierta salía roja aunque no tocara el
+// frontend. Arreglar `develop` (la PR de resincronización) no la destrababa: su corrida ya
+// estaba hecha y había que ponerla al día para que corriera otra vez. Ese atraso es de
+// `develop`, no de la PR.
+// Así que en una PR que NO toca la copia del registry (ni el manifiesto ni un archivo copiado)
+// el atraso sale como advertencia y la PR pasa. Si la toca —una resincronización, un archivo
+// adoptado a mano— el portón juzga completo, igual que en el push a develop/main.
+let prFiles = null
+const prFlag = process.argv.indexOf('--pr-files')
+if (prFlag !== -1) {
+  const listPath = process.argv[prFlag + 1]
+  if (!listPath || !existsSync(listPath)) {
+    // Fallar cerrado: sin la lista no se sabe qué toca la PR.
+    console.error(`[registry-fresh] --pr-files sin archivo legible: ${listPath}`)
+    process.exit(2)
+  }
+  prFiles = readFileSync(listPath, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
+}
+
+if (!registryApp || registryApp.startsWith('--')) {
   console.error('[registry-fresh] usage: check-registry-fresh.mjs <registry-app-dir>')
   console.error('  (checkout Interval-Col/.github and point at brands/pharos_brand/registry/app)')
   process.exit(2)
@@ -113,6 +138,32 @@ for (const line of lines) {
   }
   const current = createHash('sha256').update(readFileSync(src)).digest('hex')
   if (current !== synced) stale.push(rel)
+}
+
+// ¿La PR toca la copia del registry? Las rutas de --pr-files son relativas a la raíz del repo;
+// las del manifiesto, al `app/` de esta app, que en un monorepo vive en un subdirectorio
+// (p. ej. lab-qc/frontend): el prefijo se saca de git.
+function prTocaElRegistry() {
+  let prefix = ''
+  try {
+    prefix = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', '--show-prefix'], { encoding: 'utf8' }).trim()
+  } catch {
+    return true // sin git no se puede juzgar: fallar cerrado
+  }
+  const app = `${prefix}app/`
+  const adoptadas = new Set([...listado, ...sinEntrada, ...registryFiles(registryApp)])
+  return prFiles.some(f => f === `${app}assets/pharos-registry.sha256`
+    || (f.startsWith(app) && adoptadas.has(f.slice(app.length))))
+}
+
+if ((stale.length || vanished.length || sinEntrada.length) && prFiles && !prTocaElRegistry()) {
+  console.log('::warning title=Registry freshness::develop está atrás del registry de Pháros. '
+    + 'Esta PR no toca la copia del registry, así que no la frena: lo arregla la PR de '
+    + 'resincronización (scripts/sync-pharos-registry.sh o la del bot).')
+  for (const rel of stale) console.log(`  STALE     app/${rel}  (registry moved ahead)`)
+  for (const rel of vanished) console.log(`  REMOVED   app/${rel}  (no longer in the registry)`)
+  for (const rel of sinEntrada) console.log(`  UNTRACKED app/${rel}  (missing from the manifest)`)
+  process.exit(0)
 }
 
 if (stale.length || vanished.length || sinEntrada.length) {
