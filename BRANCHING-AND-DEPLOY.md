@@ -30,7 +30,7 @@ doc is the detailed reference.
 | Build / promote model | **Build once on `develop`, promote SAME image to prod** — never rebuild per environment (see §"Build-once-promote") |
 | Image tagging | Built with `<commit-sha>`; retagged `v1.2.3` on promote; deploys ideally pin by `sha256` digest |
 | Release tag on `main` | **Semver** (`v1.2.3`) + GitHub Release per deploy |
-| Not ready for prod | Ships to `develop` **behind a flag off in prod**, owned by its author; `promote-gate` warns on the promote PR, never blocks (see §"Lo que no está listo entra apagado") |
+| Not ready for prod | Ships to `develop` **behind a flag off in prod**, owned by its author; `promote-gate` warns on the promote PR, never blocks (see §"What is not ready ships switched off") |
 | Hotfix flow | `hotfix/*` off `main` → PR to `main` → merge `main` forward into `develop` |
 | Stale branch policy | Warn @30d (label `stale`) / archive + close @90d (label `stale-archived`) — `actions/stale` re-comments naturally as the close window advances; no separate 60-day ping |
 | CODEOWNERS | Required per repo |
@@ -348,38 +348,6 @@ jobs:
 Repos **without** a `develop` branch (docs-only) skip the guard — they have no
 escalator; their rails are `enforce_admins` + `gitleaks` + PR-required.
 
-### Lo que no está listo entra apagado — y el promote avisa
-
-El promote se lleva **todo** `develop` a producción: no hay forma de sacar solo lo de una
-persona. Por eso la responsabilidad de que algo no salga antes de tiempo es de **quien lo
-hizo**, y nunca se resuelve frenando el promote, porque eso frena también a quien sí
-necesita desplegar.
-
-**La regla.** Toda funcionalidad nueva o cambio de comportamiento que todavía no puede
-salir entra a `develop` **detrás de una bandera apagada en producción** y se enciende con
-configuración, no con un promote. Así cualquiera puede promover cuando lo necesita, con
-confianza.
-
-- **No llevan bandera** los arreglos, la documentación, los refactors ni CI. Si no están
-  listos, no se mergean a `develop`.
-- **Las migraciones no se apagan:** solo agregan (expand/contract), para que la imagen
-  anterior siga funcionando con el esquema nuevo.
-- La bandera tiene dueño y fecha. Cuando ya quedó encendida en producción, se retira en un
-  PR propio.
-
-**El aviso.** El check `promote-gate`
-([reutilizable](.github/workflows/promote-gate.yml)) le dice al PR `develop → main` qué se
-lleva que alguien marcó como no listo, y por defecto **no bloquea**:
-
-- un PR mergeado con la etiqueta `bloquea-promote` que está en `develop` y no en `main`;
-- una casilla sin marcar (`- [ ]`) en la sección «Antes de mergear» del cuerpo del PR de
-  promote.
-
-Quien hizo el cambio pone la etiqueta, o quien lo mergea a `develop` si sabe que tiene una
-condición pendiente. Cuando lo marcado ya está apagado detrás de su bandera o ya está listo,
-se quita la etiqueta y se marca la casilla. Si un PR etiquetado se revirtió en `develop`,
-también se le quita la etiqueta.
-
 ---
 
 ## CI / CD
@@ -696,6 +664,44 @@ retag."* Read either one for a working reference.
 A repo adopting the model splits `build` from `deploy`: `build` runs on
 push-to-`develop`, dev `deploy` pulls `<commit-sha>`, and prod `deploy` never
 builds — it pulls `<commit-sha>`, retags, pushes, deploys.
+
+### What is not ready ships switched off — and the promote warns
+
+A promote takes **all** of `develop` to production: there is no way to ship only one
+person's work. So keeping something from reaching production too early is the job of
+**whoever made it**, and it is never solved by blocking the promote, because that also
+blocks whoever does need to deploy.
+
+**The rule.** Any new feature or behavior change that cannot ship yet lands on `develop`
+**behind a flag that is off in production**, and is switched on through configuration,
+not through a promote. That way anyone can promote when they need to, with confidence.
+
+- **No flag needed** for fixes, documentation, refactors or CI. If they are not ready,
+  they are not merged to `develop`.
+- **Migrations are never switched off:** they only add (expand/contract), so the previous
+  image keeps working with the new schema.
+- A flag has an owner and a date. Once it is on in production, it is removed in its own PR.
+
+**The warning.** The `promote-gate` check
+([reusable](.github/workflows/promote-gate.yml)) tells the `develop → main` PR what it
+carries that someone marked as not ready, and by default **never blocks**:
+
+- a merged PR labeled `bloquea-promote` that is in `develop` and not in `main`;
+- an unchecked box (`- [ ]`) under the «Antes de mergear» heading of the promote PR body.
+
+The warning goes to the job summary **and to a single sticky comment on the promote PR**,
+created on the first finding and updated on every run; once nothing is flagged, the same
+comment turns into «✓». The caller grants `pull-requests: write` on the job; with `read`
+the check still runs, but the comment is not posted and the job leaves a warning.
+
+Whoever made the change adds the label, or whoever merges it to `develop` if they know it
+has a pending condition. Once the flagged work is behind its flag or ready, remove the
+label and check the box. If a labeled PR was reverted on `develop`, remove its label too.
+
+**Labeling after the promote PR is open:** adding a label does not re-run the check, so
+the comment does not change by itself. Re-run the `promote-gate` check on the promote PR
+(editing the PR body also re-runs it, when the caller listens to `edited`, as the example
+in the reusable's header does).
 
 ---
 
