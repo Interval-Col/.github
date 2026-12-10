@@ -10,8 +10,11 @@ name: "Pháros — lint-check"
 on:
   push:
     branches: [develop, main]
+  # No `branches:` on purpose: a stacked PR (based on another PR's branch) must run its
+  # required checks from the start. When the parent merges, GitHub retargets it to
+  # develop and that change fires no event: with the filter, the PR stayed BLOCKED
+  # until its next push.
   pull_request:
-    branches: [develop, main]
 
 jobs:
   lint-check:
