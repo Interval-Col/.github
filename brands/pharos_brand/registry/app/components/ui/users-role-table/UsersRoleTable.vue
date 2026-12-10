@@ -114,6 +114,8 @@ async function load() {
 
 async function add() {
   if (!newUsername.value.trim()) return
+  // Same limit the built-in Select imposes: only assignable roles (admin excluded).
+  if (!roleOptions.value.some(o => o.value === newRole.value)) return
   error.value = null
   successMsg.value = null
   try {

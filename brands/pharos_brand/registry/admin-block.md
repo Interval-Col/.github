@@ -52,7 +52,7 @@ For an app that wants its own one-line bar (search, role filter, «Agregar» /
 | Component | Prop / slot | Default | Effect |
 |---|---|---|---|
 | both | `showCreateForm` | `true` | `false` hides the built-in create form |
-| both | `toolbar` slot | empty | rendered above the list; scope = `form` (v-model-able fields), `add` / `create`, `can-add` / `can-create`, `count`, `total` (+ `role-options` on `UsersRoleTable`) |
+| both | `toolbar` slot | empty | rendered above the list; scope = `form` (v-model-able fields), `add` / `create`, `can-add` / `can-create`, `count`, `total` (+ `role-options` on `UsersRoleTable`; `creating`, `custom-roles-enabled` on `RoleCapabilityMatrix`). `createRole` is a no-op unless `customRolesEnabled`; `add` rejects a role not in `roleOptions` |
 | `UsersRoleTable` | `filterText`, `roleFilter` | `''`, `[]` | filters rows by username/notes and by role |
 | `RoleCapabilityMatrix` | `filterText` | `''` | filters the listed roles by name/label |
 

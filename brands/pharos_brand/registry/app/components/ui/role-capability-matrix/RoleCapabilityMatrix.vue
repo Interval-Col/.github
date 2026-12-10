@@ -181,6 +181,7 @@ const newDesc = ref('')
 const creating = ref(false)
 
 async function createRole() {
+  if (!props.customRolesEnabled) return
   const name = newName.value.trim().toLowerCase()
   const label = newLabel.value.trim()
   if (!name || !label) return
@@ -316,6 +317,8 @@ defineExpose({ createRole, reload: load })
     <div v-if="loading" class="px-4 py-3 rounded-md mb-4 text-sm">Cargando…</div>
     <div v-if="error" class="px-4 py-3 rounded-md mb-4 text-sm bg-status-error-bg text-status-error">{{ error }}</div>
     <div v-if="successMsg" class="px-4 py-3 rounded-md mb-4 text-sm bg-status-success-bg text-status-success">{{ successMsg }}</div>
+
+    <div v-if="filterText.trim() && roles.length > 0 && visibleRoles.length === 0" class="px-4 py-3 rounded-md mb-4 text-sm">Ningún rol coincide con el filtro.</div>
 
     <!-- Un desplegable por rol; dentro, un desplegable por grupo de permisos. -->
     <Collapsible
