@@ -30,20 +30,30 @@ export function rangoDe(atajo: Exclude<Atajo, 'personalizado'>): RangoFechas {
   }
 }
 
-/** Qué atajo describen estas fechas; «personalizado» si ninguno; null si no hay fechas. */
-export function detectar(r: RangoFechas): Atajo | null {
+function coincide(a: Exclude<Atajo, 'personalizado'>, r: RangoFechas): boolean {
+  const e = rangoDe(a)
+  return e.desde === r.desde && e.hasta === r.hasta
+}
+
+/** Qué atajo describen estas fechas; «personalizado» si ninguno; null si no hay fechas.
+ *
+ *  El atajo SALE DE LAS FECHAS. `preferido` (el último botón oprimido) sólo DESEMPATA cuando
+ *  las fechas son de más de un atajo: el 1.º de cada mes «Este mes» es el mismo rango que «Hoy»,
+ *  y sin desempate el botón decía «Hoy» aunque la persona eligiera «Este mes». Si las fechas ya
+ *  no son las de ese atajo (las editaron a mano), `preferido` no cuenta. */
+export function detectar(r: RangoFechas, preferido: Atajo | null = null): Atajo | null {
   if (!r.desde && !r.hasta) return null
+  if (preferido && preferido !== 'personalizado' && coincide(preferido, r)) return preferido
   for (const a of ATAJOS) {
     if (a.id === 'personalizado') continue
-    const e = rangoDe(a.id)
-    if (e.desde === r.desde && e.hasta === r.hasta) return a.id
+    if (coincide(a.id, r)) return a.id
   }
   return 'personalizado'
 }
 
 /** El nombre del atajo para un resumen («Este mes»), o vacío si es personalizado. */
-export function etiquetaAtajo(r: RangoFechas): string {
-  const a = detectar(r)
+export function etiquetaAtajo(r: RangoFechas, preferido: Atajo | null = null): string {
+  const a = detectar(r, preferido)
   return a && a !== 'personalizado' ? ATAJOS.find(x => x.id === a)!.texto : ''
 }
 

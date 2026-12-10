@@ -2,19 +2,25 @@
 // DateRangeCompacto — el mismo Rango de fechas detrás de UN botón que dice el rango
 // («Este mes · 01/11 – 27/11»). Para barras de herramientas: en un portátil pequeño
 // cada línea de controles le quita alto a la tabla (German, 2026-11-27).
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CalendarRange } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import DateRange from './DateRange.vue'
-import type { RangoFechas } from './atajos'
+import type { Atajo, RangoFechas } from './atajos'
 import { etiquetaAtajo, ZONA } from './atajos'
 import { today } from '@internationalized/date'
 
-const props = defineProps<{ avisoAmplioDesdeDias?: number }>()
+const props = defineProps<{
+  avisoAmplioDesdeDias?: number
+  /** Qué dice el botón sin fechas. Como filtro de lo que ves: «Todas las fechas». */
+  textoVacio?: string
+}>()
 const modelo = defineModel<RangoFechas>({ default: () => ({ desde: null, hasta: null }) })
 const emit = defineEmits<{ 'update:valido': [valido: boolean] }>()
+// El último atajo oprimido en el panel: desempata el resumen cuando las fechas son de dos atajos.
+const elegido = ref<Atajo | null>(null)
 // La validez sale del modelo, no del panel: el panel sólo existe abierto, y un valor
 // puesto desde afuera con el panel cerrado también tiene que validarse.
 const valido = computed(() => !(modelo.value.desde && modelo.value.hasta && modelo.value.desde > modelo.value.hasta))
@@ -27,9 +33,9 @@ function corta(iso: string | null): string {
 }
 const resumen = computed(() => {
   const { desde, hasta } = modelo.value
-  if (!desde && !hasta) return 'Escoge las fechas'
+  if (!desde && !hasta) return props.textoVacio ?? 'Escoge las fechas'
   const fechas = desde === hasta ? corta(desde) : `${corta(desde)} – ${corta(hasta)}`
-  const atajo = etiquetaAtajo(modelo.value)
+  const atajo = etiquetaAtajo(modelo.value, elegido.value)
   // Con atajo, el botón dice sólo el atajo («Últimos 7 días») y las fechas van al `title`:
   // así cabe en un ancho fijo corto. Sin atajo, dice las fechas.
   return atajo || fechas
@@ -61,7 +67,7 @@ const titulo = computed(() => {
       </Button>
     </PopoverTrigger>
     <PopoverContent align="start" :collision-padding="8" class="w-auto max-w-[calc(100vw-2rem)] p-3">
-      <DateRange v-model="modelo" :aviso-amplio-desde-dias="props.avisoAmplioDesdeDias" />
+      <DateRange v-model="modelo" v-model:atajo="elegido" :aviso-amplio-desde-dias="props.avisoAmplioDesdeDias" />
     </PopoverContent>
   </Popover>
 </template>
