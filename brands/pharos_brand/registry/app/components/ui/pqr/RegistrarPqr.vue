@@ -5,8 +5,8 @@
 // Normalmente no se monta suelto: lo monta `AccionesGlobales` (ui/acciones-globales), que decide
 // DÓNDE va en el sidebar para todas las apps. Montarlo suelto sirve para una pantalla propia.
 import { ref, watch } from 'vue'
-import { MessagesSquare } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet'
@@ -69,7 +69,7 @@ function retener(ev: Event) {
       data-pg-pqr-boton
       @click="abierto = true"
     >
-      <slot name="icono"><MessagesSquare class="size-4" aria-hidden="true" /></slot>
+      <slot name="icono"><Icon name="registrarPqr" /></slot>
       <span v-if="!compacto">{{ TEXTOS_PQR.boton }}</span>
     </Button>
     <SheetContent

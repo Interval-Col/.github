@@ -21,7 +21,14 @@ código.
 
 Monta [`ReportarEvento`](../eventos/README.md) y [`RegistrarPqr`](../pqr/README.md). La sincronización
 trae su árbol completo (eventos, PQR, `lib/eventosApi.ts`, `lib/pqrApi.ts`, `ui/button`, `ui/sheet`,
-`ui/sidebar/utils.ts`, `lib/utils.ts`): está declarado en `sync-pharos-registry.sh`. Sin npm nuevo.
+`ui/sidebar/utils.ts`, `lib/utils.ts` y el `<Icon>` único: `ui/icon` con `assets/css/pharos-icons.css`):
+está declarado en `sync-pharos-registry.sh`. Los dos íconos (`reportarEvento`, `registrarPqr`) están en la
+lista curada de `ui/icon/icons.ts` y en el safelist de `pharos-icons.css`.
+
+**Prerrequisito, una vez por app:** el `<Icon>` necesita `@iconify-json/lucide`,
+`@iconify-json/material-symbols` y `@iconify/tailwind`, y la línea `@import "./pharos-icons.css";` en el
+`main.css` de la app. Una app que ya usa `<Icon>` no hace nada; una que no, lo agrega al adoptar el
+bloque, o los íconos salen en blanco.
 
 ## Qué decide la app (y nada más)
 

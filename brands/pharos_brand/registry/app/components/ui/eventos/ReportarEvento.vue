@@ -5,8 +5,8 @@
 // Pensado para el pie del sidebar de cualquier app Pháros. El panel lleva el mismo
 // `EventoFormulario` que usa Organización: UNA pieza, no una copia por app.
 import { computed } from 'vue'
-import { MessageSquareWarning } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet'
@@ -61,7 +61,7 @@ const delFormulario = computed(() => {
       data-pg-reportar-boton
       @click="abierto = true"
     >
-      <slot name="icono"><MessageSquareWarning class="size-4" aria-hidden="true" /></slot>
+      <slot name="icono"><Icon name="reportarEvento" /></slot>
       <span v-if="!compacto">{{ TEXTOS.reportarBoton }}</span>
     </Button>
     <SheetContent side="right" class="w-full overflow-y-auto p-4 sm:max-w-lg" data-pg-reportar-panel>

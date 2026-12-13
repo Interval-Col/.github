@@ -19,9 +19,12 @@ del proceso. Una sola definición para que no haya una copia por app (mismo argu
 | barrel | `app/components/ui/eventos/index.ts` | exporta lo anterior |
 | cliente | `app/lib/eventosApi.ts` | `crearEventosApi({ apiBase, headers?, fetch? })`: las tres llamadas, con la base validada |
 
-**Dependencias por app:** ninguna nueva. Usa `ui/button`, `ui/badge`, `ui/sheet`, `lib/utils` y
-`lucide-vue-next`, que toda app adoptante ya sincroniza (compañeros declarados en
-`sync-pharos-registry.sh`). Solo contrato de tokens: sin hex, sin paleta cruda.
+**Dependencias por app:** usa `ui/button`, `ui/badge`, `ui/sheet`, `lib/utils` y el `<Icon>` único
+(`ui/icon` + `assets/css/pharos-icons.css`, RFC 0008), con compañeros declarados en
+`sync-pharos-registry.sh`. El ícono por omisión de `ReportarEvento` va por `<Icon>`: una app que todavía
+no usa `<Icon>` instala `@iconify-json/lucide`, `@iconify-json/material-symbols` y `@iconify/tailwind` e
+importa `pharos-icons.css` en su `main.css` (ver `ui/icon`); sin eso el ícono sale en blanco. Solo
+contrato de tokens: sin hex, sin paleta cruda.
 
 ## Props que pasa la app anfitriona
 

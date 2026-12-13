@@ -14,7 +14,7 @@
 //
 // Spec: ./README.md
 import { computed, ref } from 'vue'
-import { MessageSquareWarning, MessagesSquare } from 'lucide-vue-next'
+import { Icon } from '@/components/ui/icon'
 import { useSidebar } from '@/components/ui/sidebar/utils'
 import { cn } from '@/lib/utils'
 import ReportarEvento from '../eventos/ReportarEvento.vue'
@@ -112,7 +112,7 @@ function irAEvento() {
       @error="emit('error', $event)"
     >
       <template #icono>
-        <MessageSquareWarning class="size-4" aria-hidden="true" />
+        <Icon name="reportarEvento" />
       </template>
     </ReportarEvento>
 
@@ -136,7 +136,7 @@ function irAEvento() {
       @ir-a-evento="irAEvento"
     >
       <template #icono>
-        <MessagesSquare class="size-4" aria-hidden="true" />
+        <Icon name="registrarPqr" />
       </template>
     </RegistrarPqr>
   </div>

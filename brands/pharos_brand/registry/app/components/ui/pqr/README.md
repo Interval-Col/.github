@@ -23,8 +23,11 @@ van «Reportar un evento» y «Registrar una PQR». Suelto solo tiene sentido en
 | barrel | `app/components/ui/pqr/index.ts` | exporta lo anterior |
 | cliente | `app/lib/pqrApi.ts` | `crearPqrApi({ apiBase, headers?, fetch? })` (una sola llamada) y `sondearAcciones(…)` |
 
-**Dependencias por app:** ninguna nueva. Usa `ui/button`, `ui/sheet`, `lib/utils`, `lib/eventosApi.ts`
-(reusa la validación de la base y la lectura de errores) y `ui/eventos/types.ts` (la lista de sedes).
+**Dependencias por app:** usa `ui/button`, `ui/sheet`, `lib/utils`, `lib/eventosApi.ts` (reusa la
+validación de la base), `ui/eventos/types.ts` (la lista de sedes) y el `<Icon>` único (`ui/icon` +
+`assets/css/pharos-icons.css`, RFC 0008) para el ícono por omisión. Una app que todavía no usa `<Icon>`
+instala `@iconify-json/lucide`, `@iconify-json/material-symbols` y `@iconify/tailwind` e importa
+`pharos-icons.css` en su `main.css`; sin eso el ícono sale en blanco.
 Los compañeros están declarados en `sync-pharos-registry.sh`. Solo contrato de tokens.
 
 ## Props que pasa la app anfitriona

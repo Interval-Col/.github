@@ -297,9 +297,25 @@ test('PQR: «Ir a reportar un evento» con algo escrito pregunta antes de borrar
   assert.match(plantillaPqr, /data-pg-pqr-confirmar-evento/)
 })
 
-test('los botones nunca quedan vacíos en modo ícono (hay ícono por omisión)', () => {
-  assert.match(texto[join(CARPETA_PQR, 'RegistrarPqr.vue')], /<slot name="icono"><MessagesSquare/)
-  assert.match(texto[join(CARPETA, 'ReportarEvento.vue')], /<slot name="icono"><MessageSquareWarning/)
+test('los botones nunca quedan vacíos en modo ícono (ícono por omisión, por el <Icon> único)', () => {
+  assert.match(texto[join(CARPETA_PQR, 'RegistrarPqr.vue')], /<slot name="icono"><Icon name="registrarPqr" \/><\/slot>/)
+  assert.match(texto[join(CARPETA, 'ReportarEvento.vue')], /<slot name="icono"><Icon name="reportarEvento" \/><\/slot>/)
+})
+
+test('RFC 0008: ningún archivo de estos componentes importa Lucide directo; todo ícono va por <Icon>', () => {
+  for (const [ruta, t] of Object.entries(texto)) {
+    if (!/\.(vue|ts)$/.test(ruta)) continue
+    assert.doesNotMatch(t, /from ['"](lucide-vue-next|@lucide\/vue)['"]/, ruta)
+  }
+})
+
+test('los íconos del bloque están en la lista curada y en el safelist de Tailwind', () => {
+  const iconos = readFileSync(join(REGISTRY, 'app', 'components', 'ui', 'icon', 'icons.ts'), 'utf8')
+  const safelist = readFileSync(join(REGISTRY, 'app', 'assets', 'css', 'pharos-icons.css'), 'utf8')
+  for (const [clave, id] of [['reportarEvento', 'message-square-warning'], ['registrarPqr', 'messages-square']]) {
+    assert.match(iconos, new RegExp(`${clave}: 'lucide--${id}'`))
+    assert.match(safelist, new RegExp(`[{,]${id}[,}]`))
+  }
 })
 
 test('PQR: tras registrar se muestran solo el consecutivo y el recibo, y el formulario se vacía', () => {
@@ -426,6 +442,9 @@ test('el sync trae el árbol completo de AccionesGlobales y de RegistrarPqr', ()
     'components/ui/eventos/ReportarEvento.vue', 'components/ui/eventos/EventoFormulario.vue', 'components/ui/eventos/types.ts',
     'components/ui/pqr/RegistrarPqr.vue', 'components/ui/pqr/PqrFormulario.vue', 'components/ui/pqr/types.ts',
     'lib/pqrApi.ts', 'lib/eventosApi.ts', 'lib/utils.ts', 'components/ui/sheet/SheetContent.vue',
+    'components/ui/icon/Icon.vue', 'components/ui/icon/icons.ts', 'components/ui/icon/index.ts',
+    'assets/css/pharos-icons.css', 'assets/css/iconify-tw-plugin.cjs',
   ])
+  necesita('components/ui/eventos/ReportarEvento.vue', ['components/ui/icon/Icon.vue', 'components/ui/icon/icons.ts', 'components/ui/icon/index.ts', 'assets/css/pharos-icons.css'])
   necesita('components/ui/pqr/RegistrarPqr.vue', ['components/ui/pqr/PqrFormulario.vue', 'lib/pqrApi.ts', 'lib/eventosApi.ts', 'components/ui/eventos/types.ts'])
 })

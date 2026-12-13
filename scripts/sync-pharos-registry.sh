@@ -363,6 +363,24 @@ COMPANIONS=(
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetTitle.vue"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetTrigger.vue"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/index.ts"
+  # El ícono por omisión va por el <Icon> único (RFC 0008): su componente, su lista y el safelist de
+  # Tailwind que lo hace pintar. Sin npm nuevo si la app ya usa <Icon>; si no, ver ui/icon (las tres
+  # dependencias @iconify) y el @import de pharos-icons.css en main.css.
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/Icon.vue"
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/icons.ts"
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/index.ts"
+  "components/ui/eventos/ReportarEvento.vue:assets/css/pharos-icons.css"
+  "components/ui/eventos/ReportarEvento.vue:assets/css/iconify-tw-plugin.cjs"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/Icon.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/icons.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/index.ts"
+  "components/ui/pqr/RegistrarPqr.vue:assets/css/pharos-icons.css"
+  "components/ui/pqr/RegistrarPqr.vue:assets/css/iconify-tw-plugin.cjs"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/Icon.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/icons.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:assets/css/pharos-icons.css"
+  "components/ui/acciones-globales/AccionesGlobales.vue:assets/css/iconify-tw-plugin.cjs"
   # El `index.ts` del diálogo exporta `DialogBody` desde #355: una app que ya tiene el
   # diálogo recibe el index nuevo en el re-sync, y sin esta entrada el import apuntaría a
   # un archivo que no llegó.
