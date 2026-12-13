@@ -246,3 +246,37 @@ test('linkFiles: datos de enlaces pasan; con fetch dentro falla; huérfana falla
   falla(app('lf-sin-motivo', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n", '.same-origin.json': { linkFiles: [{ file: 'app/utils/refs.ts', reason: 'x' }] } }), /inválida/)
   falla(app('lf-no-listado', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n" }))
 })
+
+// ── Costo de adopción (2026-12-13): pmtiles del registry, guardas y publicUrls ─────────────
+test('mapa.ts del registry: la plantilla pmtiles://${o.url} está exenta, sólo ahí y sólo exacta', () => {
+  const cuerpo = "export const f = (o) => ({ url: `pmtiles://${o.url}` })\n"
+  pasa(app('mapa-ok', pub("apiBase: '/ok'"), { 'app/lib/mapa.ts': cuerpo }))
+  falla(app('mapa-otro-archivo', pub("apiBase: '/ok'"), { 'app/lib/otro.ts': cuerpo }), /pmtiles/)
+  falla(app('mapa-otra-plantilla', pub("apiBase: '/ok'"), { 'app/lib/mapa.ts': "export const f = (o) => `pmtiles://otro.example/${o.url}`\n" }), /otro\.example/)
+})
+test('cadenas que terminan en :// o //: guardas de replace/slice/comparación pasan; concatenar sigue fallando', () => {
+  const ok = [
+    "export const a = (u) => u.replace('https://', '')\n",
+    "export const b = (u) => u.slice('//'.length) && u.split('://')\n",
+    "export const c = (u) => u === 'https://' || u !== '//' || 'http://' == u\n",
+    "export const d = (u) => u.startsWith('https://') && u.endsWith('//') && u.includes('://') && u.indexOf('://') > 0\n",
+  ]
+  ok.forEach((txt, i) => pasa(app(`guarda-${i}`, pub("apiBase: '/ok'"), { 'app/a.ts': txt })))
+  falla(app('concat', pub("apiBase: '/ok'"), { 'app/a.ts': "export const u = (h) => 'https://' + h\n" }), /termina en/)
+  falla(app('concat-tpl', pub("apiBase: '/ok'"), { 'app/a.ts': "export const u = (h) => `https://${h}` + `//`\n" }))
+})
+test('publicUrls: valor visible exento por clave+valor exactos; cambia el valor, la clave o falta el motivo: falla', () => {
+  const cfg = pub("apiBase: '/ok', siteUrl: 'https://sitio.example'")
+  const pu = valor => ({ '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: valor, reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } })
+  pasa(app('pu-ok', cfg, pu('https://sitio.example')))
+  falla(app('pu-valor', cfg, pu('https://otro.example')), /sitio\.example|publicUrls/)
+  falla(app('pu-clave', cfg, { '.same-origin.json': { publicUrls: [{ key: 'otraUrl', value: 'https://sitio.example', reason: 'URL canónica del sitio para metadatos' }] } }), /sitio\.example/)
+  falla(app('pu-motivo', cfg, { '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: 'https://sitio.example', reason: 'x' }] } }), /inválida/)
+  falla(app('pu-huerfana', pub("apiBase: '/ok'"), pu('https://sitio.example')), /publicUrls/)
+})
+test('publicUrls: también exime el valor visible en el despliegue (NUXT_PUBLIC_SITE_URL)', () => {
+  const cfg = pub("apiBase: '/ok', siteUrl: 'https://sitio.example'")
+  const cj = { '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: 'https://sitio.example', reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } }
+  pasa(app('pu-dep-ok', cfg, { ...cj, 'docker-compose.yml': 'services:\n  w:\n    environment:\n      NUXT_PUBLIC_SITE_URL: https://sitio.example\n' }))
+  falla(app('pu-dep-otro', cfg, { ...cj, 'docker-compose.yml': 'services:\n  w:\n    environment:\n      NUXT_PUBLIC_SITE_URL: https://malo.example\n' }), /malo\.example/)
+})

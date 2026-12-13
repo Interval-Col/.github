@@ -39,6 +39,7 @@
  *     "coercers":     ["miCoercionador"],        // se suman a los coercionadores cerrados
  *     "deployFiles":  ["docker-compose.deploy.yml", ".github/workflows/ci-cd.yml"], // monorepo
  *     "externalKeys": [{ "key": "webSocketUrl", "reason": "…≥15 caracteres…" }],
+ *     "publicUrls":   [{ "key": "siteUrl", "value": "https://lch.co", "reason": "…" }], // URL visible que NO es una llamada
  *     "linkFiles":    [{ "file": "app/utils/referencias.ts", "reason": "…" }], // listas de enlaces (datos)
  *     "allow":        [{ "file": "app/x.ts", "match": "https://host.example/ruta", "reason": "…" }]
  *   }
@@ -46,6 +47,11 @@
  *   · Navegación (decisión 2026-12-13): en un .vue, `href` de <a> y `href`/`to` de NuxtLink/RouterLink con
  *     un literal estático no se marcan; `src`, `action`, `:href` calculado y todo <script> sí.
  *   · `linkFiles`: archivos .ts que son LISTAS de enlaces (datos); sin llamadas de red en ellos.
+ *   · `publicUrls`: una `NUXT_PUBLIC_*`/clave pública con un valor absoluto VISIBLE que no se llama desde el
+ *     navegador (p. ej. la URL canónica del sitio para metadatos). Se compara clave EXACTA + valor EXACTO;
+ *     si cualquiera cambia, vuelve a fallar. La excepción huérfana falla.
+ *   · Exención incorporada: `app/lib/mapa.ts` arma `pmtiles://${o.url}` (esquema del protocolo de MapLibre
+ *     sobre una URL same-origin); sólo esa plantilla exacta en ese archivo del registry.
  *   · `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
  *   · Toda excepción que ya no se use FALLA, para que las listas no se pudran.
  */
@@ -208,6 +214,20 @@ function esNavegacion(crudo, c, rangosFuera) {
   const valor = c.texto.slice(1, -1)
   return /^\s*(['"`])[^'"`$\\]*\1\s*$/.test(valor)
 }
+const PUBLICAS = []
+for (const [i, e] of (usuario.publicUrls ?? []).entries()) {
+  if (!e || typeof e.key !== 'string' || !e.key || typeof e.value !== 'string' || !absoluta(e.value) || !parsea(e.value)?.hostname || !motivoOk(e.reason)) {
+    fallos.push(`.same-origin.json  publicUrls[${i}] inválida: pide \`key\`, un \`value\` que sea una URL absoluta con host y un \`reason\` de verdad (≥ 15 caracteres).`)
+    continue
+  }
+  PUBLICAS.push({ ...e, usada: false })
+}
+/** ¿Está exceptuado este valor visible para esta clave? Clave exacta (ruta, nombre o env) + valor exacto. */
+function publicaPermitida(claves, valor) {
+  const e = PUBLICAS.find(x => claves.includes(x.key) && x.value === valor)
+  if (e) e.usada = true
+  return Boolean(e)
+}
 const EXTERNAS = new Map()
 for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
   if (!e || typeof e.key !== 'string' || !motivoOk(e.reason)) {
@@ -229,7 +249,11 @@ function revisaUrls(rel, cadenas, linea, clave = '', texto = '', exime = null) {
     // Esquema + host armados por concatenación: la cadena termina en `://` o `//`.
     const fin = c.texto.match(FIN_ABS)
     // `v.startsWith('//')` es una GUARDA contra URLs de protocolo relativo, no una URL armada.
-    const guarda = /\.(?:startsWith|endsWith|includes|indexOf)\(\s*$/.test(texto.slice(Math.max(0, c.ini - 24), c.ini))
+    // Lo mismo si es argumento de `replace`/`slice`/`split`/`includes`…, o un operando de `===`/`!==`.
+    const antes = texto.slice(Math.max(0, c.ini - 24), c.ini)
+    const despues = texto.slice(c.fin, c.fin + 8)
+    const guarda = /\.(?:startsWith|endsWith|includes|indexOf|lastIndexOf|replace|replaceAll|slice|split)\(\s*$/.test(antes)
+      || /(?:===|!==|==|!=)\s*$/.test(antes) || /^\s*(?:===|!==|==|!=)/.test(despues)
     if (fin && !guarda) {
       fallos.push(`${rel}:${linea(c, { index: fin.index })}  ${clave ? `\`${clave}\`: ` : ''}cadena que termina en «${fin[0]}» — arma una URL absoluta por concatenación y saca al navegador de su origen (RFC 0013).`)
     }
@@ -388,7 +412,8 @@ for (const e of publicas) {
   if (CLAVES.includes(e.clave)) hayClaveBase = true
   if (!porNombre && !abs) continue
   vigiladas.set(e.ruta, e)
-  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta, total)
+  const eximePub = c => publicaPermitida([e.ruta, e.clave], c.texto.slice(1, -1))
+  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta, total, eximePub)
   validaExpr(total, e)
 }
 if (!hayClaveBase) {
@@ -438,6 +463,7 @@ function recorre(dir) {
       const fuera = [...crudo.matchAll(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/g)].map(r => [r.index, r.index + r[0].length])
       exime = c => esNavegacion(crudo, c, fuera)
     }
+    if (!exime && rel === 'app/lib/mapa.ts') exime = c => c.texto === '`pmtiles://${o.url}`'
     revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', crudo, exime)
   }
 }
@@ -521,6 +547,7 @@ for (const rel of archivosDespliegue()) {
       // Una URL absoluta VISIBLE (esquema o `//` al inicio, o `://` tras una variable) falla en
       // cualquier `NUXT_PUBLIC_*`, se llame como se llame la clave y venga o no de una variable.
       if (/^['"]?(?:(?:https?|wss?|pmtiles):)?\/\/\S/i.test(token) || token.includes('://')) {
+        if (publicaPermitida([envName, ...(e ? [e.ruta, e.clave] : [])], token.replace(/^(['"])([\s\S]*)\1$/, '$2'))) continue
         fallos.push(`${donde}  ${envName} se despliega con una URL ABSOLUTA visible («${token.slice(0, 60)}»). El navegador saldría del origen (RFC 0013); \`externalKeys\` no exime un valor absoluto.`)
         continue
       }
@@ -545,6 +572,7 @@ termina()
 function termina() {
   for (const e of ALLOW.filter(x => !x.usada)) fallos.push(`.same-origin.json  la excepción «${e.file}» / «${e.match}» ya no coincide con nada — bórrala.`)
   for (const e of LINKFILES.filter(x => !x.usada)) fallos.push(`.same-origin.json  \`linkFiles\` «${e.file}» no existe o ya no se revisa — bórrala.`)
+  for (const e of PUBLICAS.filter(x => !x.usada)) fallos.push(`.same-origin.json  \`publicUrls\` «${e.key}» = «${e.value}» ya no coincide con ningún valor visible — bórrala o corrígela.`)
   for (const [k, e] of EXTERNAS) if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no se fija desde una variable en el despliegue — bórrala.`)
 
   if (fallos.length) {
