@@ -6,7 +6,10 @@
 //
 // 🛑 Sin datos de pacientes ni de personas reales en ningún ejemplo de este archivo.
 
-export type TipoEvento = 'no_conformidad' | 'queja' | 'oportunidad_mejora'
+// Vocabulario de la enmienda de eventos (plan PQR, 1.2): `evento_seguridad_paciente` existe detrás
+// de un interruptor de Organización, y `queja` se retira de los reportes NUEVOS (lo de fuera del
+// laboratorio es una PQR). `queja` sigue en el tipo porque las filas v1 la conservan para siempre.
+export type TipoEvento = 'no_conformidad' | 'queja' | 'oportunidad_mejora' | 'evento_seguridad_paciente'
 export type Sede = 'oviedo' | 'viva_palmas' | 'domicilios' | 'sabaneta'
 export type LlegoAAlguien = 'si' | 'no' | 'no_se'
 export type EstadoEvento =
@@ -23,7 +26,30 @@ export const TIPOS_EVENTO: { id: TipoEvento, label: string, ayuda: string }[] = 
   { id: 'no_conformidad', label: 'No conformidad', ayuda: 'Algo no se hizo como está definido.' },
   { id: 'queja', label: 'Queja', ayuda: 'Alguien externo manifiesta su inconformidad.' },
   { id: 'oportunidad_mejora', label: 'Oportunidad de mejora', ayuda: 'Una idea para hacer mejor algo que ya funciona.' },
+  { id: 'evento_seguridad_paciente', label: 'Evento de seguridad del paciente', ayuda: 'Algo afectó o pudo afectar a un paciente.' },
 ]
+
+/** El tipo que el «sí» de la pregunta de seguridad PROPONE (D3), si Organización lo acepta. */
+export const TIPO_SEGURIDAD: TipoEvento = 'evento_seguridad_paciente'
+
+/** Lo que el formulario ofrece cuando la app no pasa la lista del servidor: exactamente lo de la v1
+ *  (falla cerrado: un tipo que el ambiente no acepta nunca se ofrece). */
+export const TIPOS_V1: TipoEvento[] = ['no_conformidad', 'queja', 'oportunidad_mejora']
+
+/**
+ * Los tipos que ofrece el formulario, en el orden de `TIPOS_EVENTO`:
+ *   • `habilitados` es la lista de `GET {apiBase}/eventos/tipos` (lo que Organización acepta en este
+ *     ambiente). Sin ella —`null`, `undefined` o una lista VACÍA, que se lee como «el servidor no
+ *     contestó» y no como «no hay tipos»—, los de la v1: un formulario sin tipos no sirve, y la v1 es
+ *     lo que todo ambiente acepta hoy.
+ *   • `queja` sale cuando el vocabulario nuevo está activo (la lista trae `evento_seguridad_paciente`)
+ *     o cuando la app ya ofrece «Registrar una PQR» (`hayPqr`): entonces lo de fuera va como PQR.
+ */
+export function tiposOfrecidos(habilitados: readonly string[] | null | undefined, hayPqr = false): typeof TIPOS_EVENTO {
+  const lista = Array.isArray(habilitados) && habilitados.length ? habilitados : TIPOS_V1
+  const activo = lista.includes(TIPO_SEGURIDAD)
+  return TIPOS_EVENTO.filter(t => lista.includes(t.id) && !(t.id === 'queja' && (activo || hayPqr)))
+}
 
 export const SEDES: { id: Sede, label: string }[] = [
   { id: 'oviedo', label: 'Oviedo' },
@@ -52,6 +78,7 @@ export const ETIQUETA_TIPO: Record<TipoEvento, string> = {
   no_conformidad: 'No conformidad',
   queja: 'Queja',
   oportunidad_mejora: 'Oportunidad de mejora',
+  evento_seguridad_paciente: 'Evento de seguridad del paciente',
 }
 
 /** Un proceso del mapa. La app anfitriona lo trae de Organización; este componente no lo inventa. */
@@ -137,6 +164,8 @@ export const TEXTOS = {
   tipoElige: 'Elige un tipo',
   llegoElige: 'Elige una opción',
   tipoAyuda: 'Es una propuesta: Calidad o el equipo del proceso lo confirman al clasificar.',
+  tipoPropuesto: 'Como dijiste que afecta la seguridad del paciente, te proponemos este tipo. Puedes cambiarlo.',
+  tipoReiniciado: 'Volvimos el tipo a «sin elegir» porque dijiste que no afecta la seguridad del paciente.',
   proceso: 'Proceso',
   procesoElige: 'Elige un proceso',
   sede: 'Sede',
