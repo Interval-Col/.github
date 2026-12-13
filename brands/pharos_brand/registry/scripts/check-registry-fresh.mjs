@@ -144,7 +144,7 @@ for (const line of lines) {
 // las del manifiesto, al `app/` de esta app, que en un monorepo vive en un subdirectorio
 // (p. ej. lab-qc/frontend): el prefijo se saca de git.
 function prTocaElRegistry() {
-  let prefix = ''
+  let prefix
   try {
     prefix = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', '--show-prefix'], { encoding: 'utf8' }).trim()
   } catch {
