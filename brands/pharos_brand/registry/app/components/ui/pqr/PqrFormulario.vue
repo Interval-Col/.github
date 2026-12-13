@@ -60,12 +60,12 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  (e: 'registrada', pqr: { consecutivo: string, recibo: string }): void
-  (e: 'cancelar'): void
-  (e: 'ir-a-evento'): void
-  (e: 'error', error: ErrorDePqr): void
+  'registrada': [pqr: { consecutivo: string, recibo: string }]
+  'cancelar': []
+  'ir-a-evento': []
+  'error': [error: ErrorDePqr]
   /** `true` mientras cerrar el panel perdería algo: un formulario con datos o el resultado único. */
-  (e: 'ocupado', ocupado: boolean): void
+  'ocupado': [ocupado: boolean]
 }>()
 
 const api = computed(() => props.api ?? crearPqrApi({
@@ -119,14 +119,14 @@ watch(() => f.autoriza, (si) => {
 /** Los controles que señaló el servidor (422), ya con el nombre del formulario. */
 const marcados = computed(() => new Set(fallo.value?.causa === 'validacion' ? camposDelCliente(fallo.value.campos) : []))
 const marcado = (c: keyof FormularioPqr) => marcados.value.has(c)
-/** `aria-describedby`: la ayuda fija del campo y, si el servidor lo señaló, su error. */
-/** El texto bajo un campo señalado: el del servidor si señaló UN solo campo, si no el genérico. */
+/** El texto bajo un campo señalado: el del servidor si señaló SOLO ese campo, si no el genérico. */
 const errorDe = (c: keyof FormularioPqr) => {
   const f1 = fallo.value
-  return f1 && f1.causa === 'validacion' && marcados.value.size === 1 && f1.mensaje !== ERRORES_PQR.validacion
+  return f1 && f1.causa === 'validacion' && marcados.value.size === 1 && marcados.value.has(c) && f1.mensaje !== ERRORES_PQR.validacion
     ? f1.mensaje
     : TEXTOS_PQR.campoRevisar
 }
+/** `aria-describedby`: la ayuda fija del campo y, si el servidor lo señaló, su error. */
 const descrito = (c: keyof FormularioPqr, fija?: string) =>
   [fija, marcado(c) ? `pg-pqr-err-${c}` : undefined].filter(Boolean).join(' ') || undefined
 
