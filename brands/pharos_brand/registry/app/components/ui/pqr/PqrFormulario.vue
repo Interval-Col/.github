@@ -14,7 +14,7 @@
 //   • Nada se guarda en el navegador: ni borrador, ni contacto.
 //
 // Colores y tipografía: solo el contrato de tokens (tokens.css). Spec: ./README.md
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { crearPqrApi, ErrorPqrApi } from '@/lib/pqrApi'
@@ -23,12 +23,10 @@ import type { PqrApi } from '@/lib/pqrApi'
 import { SEDES } from '../eventos/types'
 import type { ProcesoOpcion, Sede } from '../eventos/types'
 import {
-  AVISO_PENDIENTE, AVISO_VERSION_PROVISIONAL, CLASES_PETICION, ERRORES_PQR, TEXTOS_PQR, TIPOS_PQR, VIAS_PQR,
-  pideOrden, seGuardaComoReclamo,
+  AVISO_PENDIENTE, AVISO_VERSION_PROVISIONAL, CLASES_PETICION, ERRORES_PQR, SOLO_DIGITOS, TEXTOS_PQR, TIPOS_PQR, VIAS_PQR,
+  camposDelCliente, construirCuerpo, faltaDelRegistro, formularioSucio, formularioVacio, pideOrden, seGuardaComoReclamo,
 } from './types'
-import type {
-  ClasePeticion, ContactoPqr, ErrorDePqr, MarcaPqr, MedioRespuesta, RegistroPqrEnvio, TipoPqr, ViaPqr,
-} from './types'
+import type { ErrorDePqr, FormularioPqr, MarcaPqr } from './types'
 
 const props = withDefaults(defineProps<{
   /** Ruta de la app anfitriona, relativa al origen (`/<app>/api`). El componente añade `/pqr`. */
@@ -66,36 +64,21 @@ const emit = defineEmits<{
   (e: 'cancelar'): void
   (e: 'ir-a-evento'): void
   (e: 'error', error: ErrorDePqr): void
+  /** `true` mientras cerrar el panel perdería algo: un formulario con datos o el resultado único. */
+  (e: 'ocupado', ocupado: boolean): void
 }>()
-
-const SOLO_DIGITOS = /^\d+$/
 
 const api = computed(() => props.api ?? crearPqrApi({
   apiBase: props.apiBase, headers: props.headers, fetch: props.fetcher,
 }))
 
-const vacio = () => ({
-  tipo: 'peticion' as TipoPqr,
-  peticion_clase: 'general' as ClasePeticion,
-  copias_urgencia: '' as '' | 'si' | 'no',
-  via: 'presencial' as ViaPqr,
-  sede: (props.sedeInicial ?? '') as Sede | '',
-  proceso: '',
-  descripcion: '',
-  autoriza: false,
-  representante: false,
-  nombre: '',
-  medio: 'correo' as MedioRespuesta,
-  contacto: '',
-  direccion: '',
-  entidad: '',
-  orden: '',
-})
-const f = reactive(vacio())
+const vacio = () => formularioVacio(props.sedeInicial)
+const f = reactive<FormularioPqr>(vacio())
 
 const enviando = ref(false)
 const fallo = ref<ErrorDePqr | null>(null)
 const resultado = ref<{ consecutivo: string, recibo: string } | null>(null)
+const cajaResultado = ref<HTMLElement | null>(null)
 
 const lch = computed(() => props.marca === 'lch')
 const conOrden = computed(() => pideOrden(props.marca))
@@ -104,74 +87,47 @@ const comoReclamo = computed(() => seGuardaComoReclamo(f))
 const ordenSugeridaLimpia = computed(() => (props.ordenSugerida ?? '').trim())
 const haySugerencia = computed(() => conOrden.value && SOLO_DIGITOS.test(ordenSugeridaLimpia.value))
 
+const ocupado = computed(() => resultado.value !== null || formularioSucio(f, props.sedeInicial))
+watch(ocupado, v => emit('ocupado', v), { immediate: true })
+
+// La orden solo lleva dígitos: lo demás se quita mientras se escribe (el formato lo valida el servidor).
+watch(() => f.orden, (v) => { const d = v.replace(/\D/g, ''); if (d !== v) f.orden = d })
+
 // Retirar la autorización borra lo escrito en el contacto: no se queda en memoria esperando.
 watch(() => f.autoriza, (si) => {
   if (!si) Object.assign(f, { representante: false, nombre: '', contacto: '', direccion: '', entidad: '', orden: '' })
 })
 
-const limpio = (s: string) => s.trim()
-
-/** Lo que falta, en palabras, antes de enviar; `null` cuando puede ir. */
-const falta = computed<string | null>(() => {
-  if (!limpio(f.descripcion)) return TEXTOS_PQR.faltaDescripcion
-  if (f.tipo === 'peticion' && f.peticion_clase === 'copias' && !f.copias_urgencia) return TEXTOS_PQR.faltaCopias
-  if (f.autoriza) {
-    const par = [limpio(f.nombre), limpio(f.contacto)]
-    if (par.some(Boolean) && !par.every(Boolean)) return TEXTOS_PQR.faltaTrio
-    if (limpio(f.contacto) && limpio(f.contacto).length < 3) return TEXTOS_PQR.contactoCorto
-    if (limpio(f.orden) && !SOLO_DIGITOS.test(limpio(f.orden))) return TEXTOS_PQR.ordenDigitos
-  }
-  return null
-})
-
-/** El cuerpo de `POST {apiBase}/pqr`. Sin autorización NO van ni contacto ni orden. */
-function construirCuerpo(): RegistroPqrEnvio {
-  const cuerpo: RegistroPqrEnvio = {
-    tipo: f.tipo,
-    via: f.via,
-    descripcion: limpio(f.descripcion),
-    autorizacion: f.autoriza ? 'autorizo' : 'no_autorizo',
-    aviso_version: AVISO_VERSION_PROVISIONAL[props.marca],
-  }
-  if (f.tipo === 'peticion') cuerpo.peticion_clase = f.peticion_clase
-  if (f.tipo === 'peticion' && f.peticion_clase === 'copias' && f.copias_urgencia) {
-    cuerpo.copias_para_consulta_o_urgencia = f.copias_urgencia === 'si'
-  }
-  if (lch.value && f.sede) cuerpo.sede = f.sede
-  if (lch.value && f.proceso) cuerpo.proceso_codigo = f.proceso
-  if (f.autoriza) {
-    cuerpo.autoriza_como = f.representante ? 'representante' : 'titular'
-    const c: ContactoPqr = {}
-    if (limpio(f.nombre) || limpio(f.contacto)) {
-      c.nombre = limpio(f.nombre)
-      c.medio = f.medio
-      c.contacto = limpio(f.contacto)
-    }
-    if (limpio(f.direccion)) c.direccion = limpio(f.direccion)
-    if (limpio(f.entidad)) c.entidad = limpio(f.entidad)
-    if (conOrden.value && limpio(f.orden)) c.orden_servicio = limpio(f.orden)
-    if (Object.keys(c).length) cuerpo.contacto = c
-  }
-  return cuerpo
+/** Los controles que señaló el servidor (422), ya con el nombre del formulario. */
+const marcados = computed(() => new Set(fallo.value?.causa === 'validacion' ? camposDelCliente(fallo.value.campos) : []))
+const marcado = (c: keyof FormularioPqr) => marcados.value.has(c)
+/** `aria-describedby`: la ayuda fija del campo y, si el servidor lo señaló, su error. */
+/** El texto bajo un campo señalado: el del servidor si señaló UN solo campo, si no el genérico. */
+const errorDe = (c: keyof FormularioPqr) => {
+  const f1 = fallo.value
+  return f1 && f1.causa === 'validacion' && marcados.value.size === 1 && f1.mensaje !== ERRORES_PQR.validacion
+    ? f1.mensaje
+    : TEXTOS_PQR.campoRevisar
 }
-
-function marcado(campo: string): boolean {
-  return fallo.value?.causa === 'validacion' && (fallo.value.campos ?? []).includes(campo)
-}
+const descrito = (c: keyof FormularioPqr, fija?: string) =>
+  [fija, marcado(c) ? `pg-pqr-err-${c}` : undefined].filter(Boolean).join(' ') || undefined
 
 async function enviar() {
   fallo.value = null
-  if (falta.value) {
-    fallo.value = { causa: 'validacion', mensaje: falta.value }
+  const falta = faltaDelRegistro(f)
+  if (falta) {
+    fallo.value = { causa: 'validacion', mensaje: falta }
     return
   }
   enviando.value = true
   try {
-    const r = await api.value.registrar(construirCuerpo())
+    const r = await api.value.registrar(construirCuerpo(f, props.marca))
     resultado.value = { consecutivo: r.consecutivo, recibo: r.recibo }
     // Nada de lo que dijo la persona se queda en pantalla (§10): el formulario se vacía al enviarse.
     Object.assign(f, vacio())
     emit('registrada', { consecutivo: r.consecutivo, recibo: r.recibo })
+    await nextTick()
+    cajaResultado.value?.focus()
   } catch (e) {
     const detalle = e instanceof ErrorPqrApi ? e.detalle : { causa: 'otro', mensaje: ERRORES_PQR.otro } as ErrorDePqr
     fallo.value = detalle // lo escrito se conserva para corregirlo; el error no lo repite
@@ -198,7 +154,7 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
 
     <!-- Registrada: solo el consecutivo y el recibo. Ni el texto ni el contacto vuelven a mostrarse. -->
     <div v-if="resultado" class="space-y-3" data-pg-pqr-registrada>
-      <div role="status" class="space-y-1 rounded-md border border-status-success bg-status-success-bg px-3 py-2">
+      <div ref="cajaResultado" role="status" tabindex="-1" class="space-y-1 rounded-md border border-status-success bg-status-success-bg px-3 py-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <p class="font-semibold">{{ TEXTOS_PQR.registrada }}</p>
         <p>
           {{ TEXTOS_PQR.consecutivo }}: <span class="font-mono" data-pg-pqr-consecutivo>{{ resultado.consecutivo }}</span>
@@ -223,26 +179,29 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
           <label for="pg-pqr-tipo" class="font-medium">{{ TEXTOS_PQR.tipo }}</label>
-          <select id="pg-pqr-tipo" v-model="f.tipo" :class="campo" aria-describedby="pg-pqr-tipo-ayuda" data-pg-campo="tipo">
+          <select id="pg-pqr-tipo" v-model="f.tipo" :class="campo" :aria-invalid="marcado('tipo')" :aria-describedby="descrito('tipo', 'pg-pqr-tipo-ayuda')" data-pg-campo="tipo">
             <option v-for="t in TIPOS_PQR" :key="t.id" :value="t.id">{{ t.label }}</option>
           </select>
+          <p v-if="marcado('tipo')" id="pg-pqr-err-tipo" class="text-xs text-status-error">{{ errorDe('tipo') }}</p>
           <p id="pg-pqr-tipo-ayuda" class="text-xs text-muted-foreground">{{ definicion }}</p>
         </div>
 
         <div v-if="f.tipo === 'peticion'" class="space-y-1">
           <label for="pg-pqr-clase" class="font-medium">{{ TEXTOS_PQR.clase }}</label>
-          <select id="pg-pqr-clase" v-model="f.peticion_clase" :class="campo" data-pg-campo="peticion_clase">
+          <select id="pg-pqr-clase" v-model="f.peticion_clase" :class="campo" :aria-invalid="marcado('peticion_clase')" :aria-describedby="descrito('peticion_clase')" data-pg-campo="peticion_clase">
             <option v-for="c in CLASES_PETICION" :key="c.id" :value="c.id">{{ c.label }}</option>
           </select>
+          <p v-if="marcado('peticion_clase')" id="pg-pqr-err-peticion_clase" class="text-xs text-status-error">{{ errorDe('peticion_clase') }}</p>
         </div>
 
         <div v-if="f.tipo === 'peticion' && f.peticion_clase === 'copias'" class="space-y-1">
           <label for="pg-pqr-copias" class="font-medium">{{ TEXTOS_PQR.copias }}</label>
-          <select id="pg-pqr-copias" v-model="f.copias_urgencia" :class="campo" data-pg-campo="copias">
+          <select id="pg-pqr-copias" v-model="f.copias_urgencia" :class="campo" :aria-invalid="marcado('copias_urgencia')" :aria-describedby="descrito('copias_urgencia')" data-pg-campo="copias">
             <option value="">{{ TEXTOS_PQR.copiasElige }}</option>
             <option value="si">Sí</option>
             <option value="no">No</option>
           </select>
+          <p v-if="marcado('copias_urgencia')" id="pg-pqr-err-copias_urgencia" class="text-xs text-status-error">{{ errorDe('copias_urgencia') }}</p>
           <p v-if="comoReclamo" role="status" class="rounded-md border border-status-warning bg-status-warning-bg px-2 py-1.5 text-xs" data-pg-pqr-copias-reclamo>
             {{ TEXTOS_PQR.copiasReclamo }}
           </p>
@@ -250,25 +209,28 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
 
         <div class="space-y-1">
           <label for="pg-pqr-via" class="font-medium">{{ TEXTOS_PQR.via }}</label>
-          <select id="pg-pqr-via" v-model="f.via" :class="campo" data-pg-campo="via">
+          <select id="pg-pqr-via" v-model="f.via" :class="campo" :aria-invalid="marcado('via')" :aria-describedby="descrito('via')" data-pg-campo="via">
             <option v-for="v in VIAS_PQR" :key="v.id" :value="v.id">{{ v.label }}</option>
           </select>
+          <p v-if="marcado('via')" id="pg-pqr-err-via" class="text-xs text-status-error">{{ errorDe('via') }}</p>
         </div>
 
         <div v-if="lch" class="space-y-1">
           <label for="pg-pqr-sede" class="font-medium">{{ TEXTOS_PQR.sede }}</label>
-          <select id="pg-pqr-sede" v-model="f.sede" :class="campo" :aria-invalid="marcado('sede')" data-pg-campo="sede">
+          <select id="pg-pqr-sede" v-model="f.sede" :class="campo" :aria-invalid="marcado('sede')" :aria-describedby="descrito('sede')" data-pg-campo="sede">
             <option value="">{{ TEXTOS_PQR.sedeSinIndicar }}</option>
             <option v-for="s in SEDES" :key="s.id" :value="s.id">{{ s.label }}</option>
           </select>
+          <p v-if="marcado('sede')" id="pg-pqr-err-sede" class="text-xs text-status-error">{{ errorDe('sede') }}</p>
         </div>
 
         <div v-if="lch && procesos.length" class="space-y-1">
           <label for="pg-pqr-proceso" class="font-medium">{{ TEXTOS_PQR.proceso }}</label>
-          <select id="pg-pqr-proceso" v-model="f.proceso" :class="campo" :aria-invalid="marcado('proceso_codigo')" data-pg-campo="proceso">
+          <select id="pg-pqr-proceso" v-model="f.proceso" :class="campo" :aria-invalid="marcado('proceso')" :aria-describedby="descrito('proceso')" data-pg-campo="proceso">
             <option value="">{{ TEXTOS_PQR.procesoNoSe }}</option>
             <option v-for="p in procesos" :key="p.codigo" :value="p.codigo">{{ p.codigo }} · {{ p.nombre }}</option>
           </select>
+          <p v-if="marcado('proceso')" id="pg-pqr-err-proceso" class="text-xs text-status-error">{{ errorDe('proceso') }}</p>
         </div>
       </div>
 
@@ -278,11 +240,12 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
           id="pg-pqr-que" v-model="f.descripcion" rows="3" maxlength="4000" autocomplete="off"
           :class="cn('w-full rounded-md border bg-background px-2 py-1.5 text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', fallo?.causa === 'phi' ? 'border-status-error' : 'border-input')"
           :aria-invalid="fallo?.causa === 'phi' || marcado('descripcion')"
-          aria-describedby="pg-pqr-regla-phi"
+          :aria-describedby="descrito('descripcion', 'pg-pqr-regla-phi')"
           :placeholder="TEXTOS_PQR.quePasoPlaceholder"
           data-pg-campo="descripcion"
         />
         <p id="pg-pqr-regla-phi" class="text-xs font-semibold" data-pg-pqr-regla-phi>{{ TEXTOS_PQR.reglaPhi }}</p>
+        <p v-if="marcado('descripcion')" id="pg-pqr-err-descripcion" class="text-xs text-status-error">{{ errorDe('descripcion') }}</p>
       </div>
 
       <!-- El aviso va ANTES del contacto. La casilla empieza sin marcar: el silencio no autoriza. -->
@@ -292,8 +255,10 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
         <p class="text-xs text-muted-foreground">
           {{ TEXTOS_PQR.avisoLeer }} <span class="font-mono" data-pg-pqr-aviso-version>{{ AVISO_VERSION_PROVISIONAL[marca] }}</span>
         </p>
-        <label class="flex items-center gap-2"><input v-model="f.autoriza" type="checkbox" data-pg-campo="autoriza"> {{ TEXTOS_PQR.autoriza }}</label>
-        <label v-if="f.autoriza" class="flex items-center gap-2"><input v-model="f.representante" type="checkbox" data-pg-campo="representante"> {{ TEXTOS_PQR.representante }}</label>
+        <label class="flex items-center gap-2"><input v-model="f.autoriza" type="checkbox" :aria-invalid="marcado('autoriza')" :aria-describedby="descrito('autoriza')" data-pg-campo="autoriza"> {{ TEXTOS_PQR.autoriza }}</label>
+        <p v-if="marcado('autoriza')" id="pg-pqr-err-autoriza" class="text-xs text-status-error">{{ errorDe('autoriza') }}</p>
+        <label v-if="f.autoriza" class="flex items-center gap-2"><input v-model="f.representante" type="checkbox" :aria-invalid="marcado('representante')" :aria-describedby="descrito('representante')" data-pg-campo="representante"> {{ TEXTOS_PQR.representante }}</label>
+        <p v-if="marcado('representante')" id="pg-pqr-err-representante" class="text-xs text-status-error">{{ errorDe('representante') }}</p>
         <p v-else role="status" class="rounded-md border border-status-warning bg-status-warning-bg px-3 py-2 text-xs" data-pg-pqr-sin-contacto>
           {{ TEXTOS_PQR.sinAutorizacion }}
         </p>
@@ -305,30 +270,36 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="space-y-1">
             <label for="pg-pqr-nombre" class="font-medium">{{ TEXTOS_PQR.nombre }}</label>
-            <input id="pg-pqr-nombre" v-model="f.nombre" type="text" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('contacto')" data-pg-campo="nombre">
+            <input id="pg-pqr-nombre" v-model="f.nombre" type="text" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('nombre')" :aria-describedby="descrito('nombre')" data-pg-campo="nombre">
+            <p v-if="marcado('nombre')" id="pg-pqr-err-nombre" class="text-xs text-status-error">{{ errorDe('nombre') }}</p>
           </div>
           <div class="space-y-1">
             <label for="pg-pqr-medio" class="font-medium">{{ TEXTOS_PQR.medio }}</label>
-            <select id="pg-pqr-medio" v-model="f.medio" :class="campo" data-pg-campo="medio">
+            <select id="pg-pqr-medio" v-model="f.medio" :class="campo" :aria-invalid="marcado('medio')" :aria-describedby="descrito('medio')" data-pg-campo="medio">
               <option value="correo">{{ TEXTOS_PQR.correo }}</option>
               <option value="telefono">{{ TEXTOS_PQR.telefono }}</option>
             </select>
+            <p v-if="marcado('medio')" id="pg-pqr-err-medio" class="text-xs text-status-error">{{ errorDe('medio') }}</p>
           </div>
           <div class="space-y-1">
             <label for="pg-pqr-contacto" class="font-medium">{{ TEXTOS_PQR.contacto }}</label>
-            <input id="pg-pqr-contacto" v-model="f.contacto" :type="f.medio === 'correo' ? 'email' : 'tel'" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('contacto')" data-pg-campo="contacto">
+            <input id="pg-pqr-contacto" v-model="f.contacto" :type="f.medio === 'correo' ? 'email' : 'tel'" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('contacto')" :aria-describedby="descrito('contacto')" data-pg-campo="contacto">
+            <p v-if="marcado('contacto')" id="pg-pqr-err-contacto" class="text-xs text-status-error">{{ errorDe('contacto') }}</p>
           </div>
           <div class="space-y-1">
             <label for="pg-pqr-dir" class="font-medium">{{ TEXTOS_PQR.direccion }}</label>
-            <input id="pg-pqr-dir" v-model="f.direccion" type="text" maxlength="160" autocomplete="off" :class="campo" data-pg-campo="direccion">
+            <input id="pg-pqr-dir" v-model="f.direccion" type="text" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('direccion')" :aria-describedby="descrito('direccion')" data-pg-campo="direccion">
+            <p v-if="marcado('direccion')" id="pg-pqr-err-direccion" class="text-xs text-status-error">{{ errorDe('direccion') }}</p>
           </div>
           <div class="space-y-1">
             <label for="pg-pqr-ent" class="font-medium">{{ TEXTOS_PQR.entidad }}</label>
-            <input id="pg-pqr-ent" v-model="f.entidad" type="text" maxlength="160" autocomplete="off" :class="campo" data-pg-campo="entidad">
+            <input id="pg-pqr-ent" v-model="f.entidad" type="text" maxlength="160" autocomplete="off" :class="campo" :aria-invalid="marcado('entidad')" :aria-describedby="descrito('entidad')" data-pg-campo="entidad">
+            <p v-if="marcado('entidad')" id="pg-pqr-err-entidad" class="text-xs text-status-error">{{ errorDe('entidad') }}</p>
           </div>
           <div v-if="conOrden" class="space-y-1">
             <label for="pg-pqr-orden" class="font-medium">{{ TEXTOS_PQR.orden }}</label>
-            <input id="pg-pqr-orden" v-model="f.orden" type="text" inputmode="numeric" autocomplete="off" :class="campo" :aria-invalid="marcado('contacto')" aria-describedby="pg-pqr-orden-ayuda" data-pg-campo="orden">
+            <input id="pg-pqr-orden" v-model="f.orden" type="text" inputmode="numeric" maxlength="7" pattern="[0-9]*" autocomplete="off" :class="campo" :aria-invalid="marcado('orden')" :aria-describedby="descrito('orden', 'pg-pqr-orden-ayuda')" data-pg-campo="orden">
+            <p v-if="marcado('orden')" id="pg-pqr-err-orden" class="text-xs text-status-error">{{ errorDe('orden') }}</p>
             <p id="pg-pqr-orden-ayuda" class="text-xs">{{ TEXTOS_PQR.ordenAyuda }}</p>
             <Button v-if="haySugerencia && f.orden !== ordenSugeridaLimpia" type="button" variant="link" size="sm" class="h-auto p-0" data-pg-pqr-usar-orden @click="f.orden = ordenSugeridaLimpia">
               {{ TEXTOS_PQR.ordenUsar(ordenSugeridaLimpia) }}

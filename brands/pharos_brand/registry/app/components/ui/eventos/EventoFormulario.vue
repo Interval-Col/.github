@@ -128,7 +128,14 @@ watch(() => props.ordenSugerida, () => { f.confirmaOrden = false })
 watch(() => f.tipo, () => { fallo.value = null })
 
 // Un tipo que dejó de ofrecerse (llegó otra lista) no se queda seleccionado.
-watch(ofrecidos, (lista) => { if (f.tipo && !lista.some(t => t.id === f.tipo)) f.tipo = '' })
+// Si era una queja, lo escrito en su contacto (dato personal) se borra con ella.
+watch(ofrecidos, (lista) => {
+  if (f.tipo && !lista.some(t => t.id === f.tipo)) {
+    if (f.tipo === 'queja') Object.assign(f, { quejaNombre: '', quejaContacto: '', quejaAviso: false })
+    f.tipo = ''
+    tipoElegido.value = false
+  }
+})
 
 function elegirTipo(ev: Event) {
   const valor = (ev.target as HTMLSelectElement).value as TipoEvento | ''

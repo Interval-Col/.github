@@ -119,7 +119,7 @@ export const TEXTOS_PQR = {
   quePasoPlaceholder: 'Cuéntalo con tus palabras, sin datos de personas.',
   reglaPhi: 'No escribas números de documento ni resultados aquí. Tus datos van en los campos de contacto.',
   avisoTitulo: 'Aviso de datos y autorización',
-  avisoLeer: 'Léelo en voz alta a la persona. Se guarda la versión del aviso (provisional) y la hora. Si es una felicitación, el aviso dice que se comparte con la persona o el proceso felicitado.',
+  avisoLeer: 'Léelo en voz alta a la persona. Se guarda la versión del aviso (provisional) y la hora.',
   autoriza: 'Le leí el aviso y autorizó',
   representante: 'Habla como representante (por ejemplo, de un menor)',
   sinAutorizacion: 'Sin autorización la PQR se registra igual, sin contacto ni orden de servicio. Comunicaciones verá «sin contacto: no autorizó» y no podrá responderle a esta persona.',
@@ -164,7 +164,7 @@ export const ERRORES_PQR: Record<CausaDeErrorPqr, string> = {
   sesion: 'Tu sesión terminó. Vuelve a entrar y repite el registro.',
   permiso: 'No tienes permiso para registrar una PQR. Pídelo a quien administra tu acceso.',
   apagado: 'Esto no está disponible ahora.',
-  red: 'No pudimos conectar. Revisa tu conexión e intenta de nuevo.',
+  red: 'Se cortó la conexión y no sabemos si quedó registrada. Antes de registrarla otra vez, pregunta a Comunicaciones si les llegó.',
   otro: 'Algo salió mal y no se guardó. Intenta de nuevo; si sigue, avisa a Comunicaciones.',
 }
 
@@ -174,3 +174,128 @@ export const seGuardaComoReclamo = (f: { tipo: TipoPqr | '', peticion_clase: Cla
 
 /** ¿Puede un registro de esta marca llevar orden de servicio? Biuman todavía no (pqr-v1 §5.3). */
 export const pideOrden = (marca: MarcaPqr) => marca === 'lch'
+
+// ── La mitad pura del formulario (se prueba sola: scripts/test_eventos_registry.mjs) ──────────
+
+/** El estado del formulario, tal como lo edita la persona. */
+export interface FormularioPqr {
+  tipo: TipoPqr
+  peticion_clase: ClasePeticion
+  copias_urgencia: '' | 'si' | 'no'
+  via: ViaPqr
+  sede: string
+  proceso: string
+  descripcion: string
+  autoriza: boolean
+  representante: boolean
+  nombre: string
+  medio: MedioRespuesta
+  contacto: string
+  direccion: string
+  entidad: string
+  orden: string
+}
+
+export const formularioVacio = (sedeInicial: string | null = null): FormularioPqr => ({
+  tipo: 'peticion',
+  peticion_clase: 'general',
+  copias_urgencia: '',
+  via: 'presencial',
+  sede: sedeInicial ?? '',
+  proceso: '',
+  descripcion: '',
+  autoriza: false,
+  representante: false,
+  nombre: '',
+  medio: 'correo',
+  contacto: '',
+  direccion: '',
+  entidad: '',
+  orden: '',
+})
+
+/** ¿Escribió algo la persona? (lo que se perdería al cerrar el panel). */
+export function formularioSucio(f: FormularioPqr, sedeInicial: string | null = null): boolean {
+  const v = formularioVacio(sedeInicial)
+  return (Object.keys(v) as (keyof FormularioPqr)[]).some(k => f[k] !== v[k])
+}
+
+const limpio = (s: string) => s.trim()
+export const SOLO_DIGITOS = /^\d+$/
+
+/** Lo que falta, en palabras, antes de enviar; `null` cuando puede ir. */
+export function faltaDelRegistro(f: FormularioPqr): string | null {
+  if (!limpio(f.descripcion)) return TEXTOS_PQR.faltaDescripcion
+  if (f.tipo === 'peticion' && f.peticion_clase === 'copias' && !f.copias_urgencia) return TEXTOS_PQR.faltaCopias
+  if (f.autoriza) {
+    const par = [limpio(f.nombre), limpio(f.contacto)]
+    if (par.some(Boolean) && !par.every(Boolean)) return TEXTOS_PQR.faltaTrio
+    if (limpio(f.contacto) && limpio(f.contacto).length < 3) return TEXTOS_PQR.contactoCorto
+    if (limpio(f.orden) && !SOLO_DIGITOS.test(limpio(f.orden))) return TEXTOS_PQR.ordenDigitos
+  }
+  return null
+}
+
+/**
+ * El cuerpo de `POST {apiBase}/pqr`. Reglas que no son opciones:
+ *   • sin autorización NO van ni `contacto` ni `autoriza_como` (lo escrito en esos campos se descarta);
+ *   • la marca NUNCA viaja: solo elige la versión del aviso; el servidor la deriva de la app;
+ *   • Biuman no lleva sede, proceso ni orden de servicio (todavía no tiene esas listas ni ese formato).
+ */
+export function construirCuerpo(f: FormularioPqr, marca: MarcaPqr): RegistroPqrEnvio {
+  const lch = marca === 'lch'
+  const cuerpo: RegistroPqrEnvio = {
+    tipo: f.tipo,
+    via: f.via,
+    descripcion: limpio(f.descripcion),
+    autorizacion: f.autoriza ? 'autorizo' : 'no_autorizo',
+    aviso_version: AVISO_VERSION_PROVISIONAL[marca],
+  }
+  if (f.tipo === 'peticion') cuerpo.peticion_clase = f.peticion_clase
+  if (f.tipo === 'peticion' && f.peticion_clase === 'copias' && f.copias_urgencia) {
+    cuerpo.copias_para_consulta_o_urgencia = f.copias_urgencia === 'si'
+  }
+  if (lch && f.sede) cuerpo.sede = f.sede
+  if (lch && f.proceso) cuerpo.proceso_codigo = f.proceso
+  if (f.autoriza) {
+    cuerpo.autoriza_como = f.representante ? 'representante' : 'titular'
+    const c: ContactoPqr = {}
+    if (limpio(f.nombre) || limpio(f.contacto)) {
+      c.nombre = limpio(f.nombre)
+      c.medio = f.medio
+      c.contacto = limpio(f.contacto)
+    }
+    if (limpio(f.direccion)) c.direccion = limpio(f.direccion)
+    if (limpio(f.entidad)) c.entidad = limpio(f.entidad)
+    if (pideOrden(marca) && limpio(f.orden)) c.orden_servicio = limpio(f.orden)
+    if (Object.keys(c).length) cuerpo.contacto = c
+  }
+  return cuerpo
+}
+
+/** El nombre de un campo del cuerpo (o de `contacto.*`) → el control del formulario que lo muestra. */
+export const CAMPO_CLIENTE_PQR: Record<string, keyof FormularioPqr> = {
+  tipo: 'tipo',
+  via: 'via',
+  sede: 'sede',
+  proceso_codigo: 'proceso',
+  descripcion: 'descripcion',
+  peticion_clase: 'peticion_clase',
+  copias_para_consulta_o_urgencia: 'copias_urgencia',
+  autorizacion: 'autoriza',
+  aviso_version: 'autoriza',
+  autoriza_como: 'representante',
+  nombre: 'nombre',
+  medio: 'medio',
+  contacto: 'contacto',
+  direccion: 'direccion',
+  entidad: 'entidad',
+  orden_servicio: 'orden',
+}
+
+/** Los campos que señaló el servidor, traducidos a controles del formulario (los desconocidos se ignoran). */
+export function camposDelCliente(campos: readonly string[] | undefined): (keyof FormularioPqr)[] {
+  const fuera = new Set<keyof FormularioPqr>()
+  for (const c of campos ?? []) { const k = CAMPO_CLIENTE_PQR[c]; if (k) fuera.add(k) }
+  return [...fuera]
+}

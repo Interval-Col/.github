@@ -4,6 +4,8 @@
 //
 // Normalmente no se monta suelto: lo monta `AccionesGlobales` (ui/acciones-globales), que decide
 // DÓNDE va en el sidebar para todas las apps. Montarlo suelto sirve para una pantalla propia.
+import { ref, watch } from 'vue'
+import { MessagesSquare } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
@@ -47,6 +49,14 @@ const emit = defineEmits<{
 
 /** Abierto o cerrado. La app (o `AccionesGlobales`) puede controlarlo con `v-model:abierto`. */
 const abierto = defineModel<boolean>('abierto', { default: false })
+
+// Mientras el formulario tiene datos o muestra el resultado (que se ve UNA sola vez), un clic fuera
+// o Esc no cierran el panel: solo la X o los botones del formulario. Así no se pierde nada sin querer.
+const ocupado = ref(false)
+watch(abierto, (v) => { if (!v) ocupado.value = false })
+function retener(ev: Event) {
+  if (ocupado.value) ev.preventDefault()
+}
 </script>
 
 <template>
@@ -59,10 +69,13 @@ const abierto = defineModel<boolean>('abierto', { default: false })
       data-pg-pqr-boton
       @click="abierto = true"
     >
-      <slot name="icono" />
+      <slot name="icono"><MessagesSquare class="size-4" aria-hidden="true" /></slot>
       <span v-if="!compacto">{{ TEXTOS_PQR.boton }}</span>
     </Button>
-    <SheetContent side="right" class="w-full overflow-y-auto p-4 sm:max-w-lg" data-pg-pqr-panel>
+    <SheetContent
+      side="right" class="w-full overflow-y-auto p-4 sm:max-w-lg" data-pg-pqr-panel
+      @interact-outside="retener" @escape-key-down="retener"
+    >
       <SheetHeader class="p-0">
         <SheetTitle>{{ TEXTOS_PQR.titulo }}</SheetTitle>
         <SheetDescription>{{ TEXTOS_PQR.descripcion }}</SheetDescription>
@@ -82,6 +95,7 @@ const abierto = defineModel<boolean>('abierto', { default: false })
         :api="api"
         @registrada="emit('registrada', $event)"
         @error="emit('error', $event)"
+        @ocupado="ocupado = $event"
         @cancelar="abierto = false"
         @ir-a-evento="abierto = false; emit('ir-a-evento')"
       />

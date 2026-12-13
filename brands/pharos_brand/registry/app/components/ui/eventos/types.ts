@@ -39,7 +39,9 @@ export const TIPOS_V1: TipoEvento[] = ['no_conformidad', 'queja', 'oportunidad_m
 /**
  * Los tipos que ofrece el formulario, en el orden de `TIPOS_EVENTO`:
  *   • `habilitados` es la lista de `GET {apiBase}/eventos/tipos` (lo que Organización acepta en este
- *     ambiente). Sin ella, los de la v1.
+ *     ambiente). Sin ella —`null`, `undefined` o una lista VACÍA, que se lee como «el servidor no
+ *     contestó» y no como «no hay tipos»—, los de la v1: un formulario sin tipos no sirve, y la v1 es
+ *     lo que todo ambiente acepta hoy.
  *   • `queja` sale cuando el vocabulario nuevo está activo (la lista trae `evento_seguridad_paciente`)
  *     o cuando la app ya ofrece «Registrar una PQR» (`hayPqr`): entonces lo de fuera va como PQR.
  */

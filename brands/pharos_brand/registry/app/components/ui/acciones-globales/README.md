@@ -45,7 +45,9 @@ Emite `reportado`, `registrada` y `error` (los de cada acción, tal cual).
 **Las dos banderas son de la app** y fallan cerrado: lo que no sea un `true` deja la acción oculta.
 Si ninguna acción está disponible, el bloque no pinta nada. Para no escribir el sondeo a mano,
 `lib/pqrApi.ts` trae `sondearAcciones({ apiBase, headers })`, que pregunta a las tres rutas del BFF y
-devuelve `{ eventos, pqr, procesos }` (cualquier respuesta que no sea `200` es `false`).
+devuelve `{ eventos, pqr, procesos }`. Falla cerrado: una acción está encendida solo si su ruta
+responde un objeto JSON `{ "disponible": true }`; una redirección, un HTML con `200`, un `false` o la
+llave ausente la dejan apagada, y el mapa de procesos tiene que ser un arreglo JSON.
 
 **Lo que el bloque decide por todas las apps:**
 

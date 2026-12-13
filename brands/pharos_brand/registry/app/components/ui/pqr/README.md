@@ -87,7 +87,7 @@ El BFF **no guarda copia** de la PQR ni registra el cuerpo en sus logs.
 | Método | Ruta | Cuerpo | Respuesta | Quién la llama |
 |---|---|---|---|---|
 | `POST` | `/pqr` | `RegistroPqrEnvio` (abajo) | `201` con `{ consecutivo, recibo }` | formulario |
-| `GET` | `/pqr/disponible` | — | `200` si el **interruptor de la app** está encendido y Organización está configurada; `404` si no | la app (o `sondearAcciones`) para decidir si muestra la acción |
+| `GET` | `/pqr/disponible` | — | `200` con `{ "disponible": true }` si el **interruptor de la app** está encendido y Organización está configurada; `404` si no | la app (o `sondearAcciones`) para decidir si muestra la acción |
 
 **El interruptor:** cada app tiene uno propio, del lado del servidor y **apagado por omisión en
 producción**. Apagado, las dos rutas responden `404` y la acción no se muestra. El componente no lo
@@ -107,13 +107,23 @@ con autorización) · `contacto` (solo con autorización: `{ nombre, medio, cont
 | Código | Cuándo | Qué hace el componente |
 |---|---|---|
 | `401` | sin sesión | «Tu sesión terminó…» |
-| `403` | la persona no puede registrar PQR en Organización | «No tienes permiso para registrar una PQR…» (o el texto corto del servidor) |
+| `403` | la persona no puede registrar PQR en Organización | «No tienes permiso para registrar una PQR…» |
 | `404` | el interruptor de la app o el módulo de Organización están apagados | «Esto no está disponible ahora.» |
 | `422` con `detail: { mensaje, reglas: [...] }` | **el portón de datos rechazó el texto** | pinta los nombres de las reglas y conserva el texto |
 | `422` con `detail: { errores: [{ codigo, campo, mensaje }] }` | validación de negocio (aviso desconocido, proceso desconocido, …) | pinta el mensaje del servidor y marca el campo |
-| `422` con `detail: [{ loc, msg, type }]` | el cuerpo no cumple el esquema | marca el campo de `loc`; nunca pinta `msg` ni lo escrito |
+| `422` con `detail: [{ loc, msg, type }]` | el cuerpo no cumple el esquema | marca el campo del **último** segmento de `loc` (`contacto.orden_servicio` → la orden); nunca pinta `msg` ni lo escrito |
 | `503` | no están las reglas del portón y no se guardó nada | «Ahora mismo no podemos revisar el texto…» |
-| red caída | — | «No pudimos conectar…» |
+| red caída | — | «Se cortó la conexión y no sabemos si quedó registrada. Antes de registrarla otra vez, pregunta a Comunicaciones si les llegó.» |
+
+**En pantalla y en el evento `error` va siempre el texto de la PQR de cada caso**, nunca el `detail`
+crudo del servidor. La única excepción es el `422` de negocio (`detail.errores[].mensaje`), que
+Organización ya escribe para la persona. Los nombres de regla del portón se filtran a
+`^[a-z0-9_.-]{1,64}$` antes de pintarlos o emitirlos. El campo que señala el servidor se marca con su
+mensaje debajo (`aria-describedby`).
+
+**El panel no se pierde por accidente:** mientras el formulario tiene algo escrito o muestra el
+resultado (que se ve una sola vez), un clic fuera o `Esc` no lo cierran; solo la X o los botones.
+Al registrar, el foco pasa al resultado.
 
 ## El aviso de datos (provisional)
 

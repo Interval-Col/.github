@@ -88,7 +88,7 @@ function irAEvento() {
 <template>
   <div
     v-if="verEventos || verPqr"
-    :class="cn('flex gap-1.5 px-2 pb-2', compactoEfectivo ? 'flex-col items-center' : 'flex-col', props.class)"
+    :class="cn('flex gap-1.5 px-2 pt-2', compactoEfectivo ? 'flex-col items-center' : 'flex-col', props.class)"
     role="group"
     aria-label="Acciones globales"
     data-pg-acciones-globales

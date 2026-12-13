@@ -58,7 +58,8 @@ pasó?** (texto libre), **fecha de ocurrencia**, **fecha en que te enteraste**, 
 Tipos: `no_conformidad`, `oportunidad_mejora`, `evento_seguridad_paciente` (detrás de un interruptor de
 Organización) y `queja` (solo la v1). El formulario ofrece `tiposOfrecidos(tiposHabilitados, hayPqr)`:
 
-- sin `tiposHabilitados`, los de la v1 (`no_conformidad`, `queja`, `oportunidad_mejora`);
+- sin `tiposHabilitados` (o con una lista **vacía**, que se lee como «el servidor no contestó»), los de la
+  v1 (`no_conformidad`, `queja`, `oportunidad_mejora`);
 - con la lista, solo lo que trae, y **sin `queja`** si el vocabulario nuevo está activo (la lista trae
   `evento_seguridad_paciente`) o si la app ofrece «Registrar una PQR» (`hayPqr`): lo que dice alguien de
   fuera del laboratorio es una PQR;

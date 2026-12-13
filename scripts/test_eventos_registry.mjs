@@ -152,8 +152,10 @@ test('crearEventosApi: un fallo de red es un error en «tú», no una excepción
 const { tiposOfrecidos } = await import(join(CARPETA, 'types.ts'))
 const ids = l => l.map(t => t.id)
 
-test('tiposOfrecidos: sin lista del servidor, exactamente los de la v1 (falla cerrado)', () => {
+test('tiposOfrecidos: sin lista (null) o con lista vacía, exactamente los de la v1 (falla cerrado)', () => {
   assert.deepEqual(ids(tiposOfrecidos(null)), ['no_conformidad', 'queja', 'oportunidad_mejora'])
+  assert.deepEqual(ids(tiposOfrecidos(undefined)), ['no_conformidad', 'queja', 'oportunidad_mejora'])
+  // una lista vacía se lee como «el servidor no contestó», no como «no hay tipos»
   assert.deepEqual(ids(tiposOfrecidos([])), ['no_conformidad', 'queja', 'oportunidad_mejora'])
 })
 
@@ -161,14 +163,23 @@ test('tiposOfrecidos: con el vocabulario nuevo o con PQR en la app, la queja no 
   const nuevo = ['no_conformidad', 'queja', 'oportunidad_mejora', 'evento_seguridad_paciente']
   assert.deepEqual(ids(tiposOfrecidos(nuevo)), ['no_conformidad', 'oportunidad_mejora', 'evento_seguridad_paciente'])
   assert.deepEqual(ids(tiposOfrecidos(null, true)), ['no_conformidad', 'oportunidad_mejora'])
-  // un tipo que el ambiente no acepta nunca se ofrece
-  assert.deepEqual(ids(tiposOfrecidos(['no_conformidad', 'queja', 'oportunidad_mejora'])), ['no_conformidad', 'queja', 'oportunidad_mejora'])
+})
+
+test('tiposOfrecidos: un tipo que el ambiente no acepta nunca se ofrece', () => {
+  assert.deepEqual(ids(tiposOfrecidos(['no_conformidad', 'oportunidad_mejora'])), ['no_conformidad', 'oportunidad_mejora'])
+  assert.deepEqual(ids(tiposOfrecidos(['no_conformidad', 'tipo_inventado'])), ['no_conformidad'])
+})
+
+test('EventoFormulario: si la lista nueva saca la queja, su contacto se borra con ella', () => {
+  const f = texto[join(CARPETA, 'EventoFormulario.vue')]
+  assert.match(f, /if \(f\.tipo === 'queja'\) Object\.assign\(f, \{ quejaNombre: '', quejaContacto: '', quejaAviso: false \}\)/)
 })
 
 // ── «Registrar una PQR» (plan PQR, 4.1) ──────────────────────────────────────────────────────
 const formPqr = texto[join(CARPETA_PQR, 'PqrFormulario.vue')]
 const plantillaPqr = formPqr.slice(formPqr.indexOf('<template>'))
 const tiposPqr = texto[join(CARPETA_PQR, 'types.ts')]
+const P = await import(join(CARPETA_PQR, 'types.ts'))
 
 test('PQR: el aviso de «repórtalo como evento» va antes del primer campo', () => {
   assert.match(tiposPqr, /Si eres del laboratorio y quieres reportar algo de otro proceso, repórtalo como evento\./)
@@ -182,7 +193,7 @@ test('PQR: la regla de datos, el aviso antes del contacto y la casilla sin marca
   assert.match(tiposPqr, /lch: 'lch-pendiente-v0'/)
   assert.match(tiposPqr, /PROVISIONAL/) // la versión del aviso está marcada como provisional
   assert.match(tiposPqr, /autoriza: 'Le leí el aviso y autorizó'/)
-  assert.match(formPqr, /autoriza: false,/) // la casilla empieza sin marcar
+  assert.equal(P.formularioVacio().autoriza, false) // la casilla empieza sin marcar
   const aviso = plantillaPqr.indexOf('data-pg-pqr-aviso>')
   const contacto = plantillaPqr.indexOf('data-pg-pqr-contacto')
   assert.ok(aviso > 0 && contacto > aviso, 'el aviso va antes del contacto')
@@ -196,12 +207,86 @@ test('PQR: los campos de contacto no se autocompletan', () => {
   for (const e of entradas) assert.match(e, /autocomplete="off"/, e)
 })
 
-test('PQR: sin autorización no viaja contacto, y la marca nunca viaja en el cuerpo', () => {
-  assert.equal((formPqr.match(/cuerpo\.contacto = /g) ?? []).length, 1) // una sola vía de entrada…
-  const rama = formPqr.slice(formPqr.indexOf('if (f.autoriza) {\n    cuerpo.autoriza_como'))
-  assert.ok(rama.indexOf('cuerpo.contacto = ') > 0 && rama.indexOf('cuerpo.contacto = ') < rama.indexOf('return cuerpo')) // …dentro de la rama autorizada
-  assert.doesNotMatch(formPqr, /cuerpo\.marca|marca: props\.marca/)
-  assert.doesNotMatch(tiposPqr, /^\s+marca\??:/m) // el cuerpo no tiene llave de marca
+const lleno = (cambios = {}) => ({
+  ...P.formularioVacio(), descripcion: 'Texto sintético.', sede: 'oviedo', proceso: 'P1',
+  nombre: 'Persona Ejemplo', contacto: 'correo@ejemplo.invalid', direccion: 'Calle Ejemplo', entidad: 'Entidad Ejemplo',
+  orden: '0000001', representante: true, ...cambios,
+})
+
+test('construirCuerpo: sin autorización no viajan contacto ni autoriza_como, aunque se hayan escrito', () => {
+  const c = P.construirCuerpo(lleno({ autoriza: false }), 'lch')
+  assert.equal(c.autorizacion, 'no_autorizo')
+  assert.ok(!('contacto' in c))
+  assert.ok(!('autoriza_como' in c))
+  assert.ok(!JSON.stringify(c).includes('Persona Ejemplo'))
+})
+
+test('construirCuerpo: con autorización, el contacto va completo y solo dentro de `contacto`', () => {
+  const c = P.construirCuerpo(lleno({ autoriza: true }), 'lch')
+  assert.equal(c.autorizacion, 'autorizo')
+  assert.equal(c.autoriza_como, 'representante')
+  assert.deepEqual(c.contacto, { nombre: 'Persona Ejemplo', medio: 'correo', contacto: 'correo@ejemplo.invalid', direccion: 'Calle Ejemplo', entidad: 'Entidad Ejemplo', orden_servicio: '0000001' })
+  assert.equal(c.sede, 'oviedo')
+  assert.equal(c.proceso_codigo, 'P1')
+  assert.equal(c.aviso_version, 'lch-pendiente-v0')
+})
+
+test('construirCuerpo: Biuman no lleva sede, proceso ni orden; usa su propio aviso', () => {
+  const c = P.construirCuerpo(lleno({ autoriza: true }), 'biuman')
+  assert.ok(!('sede' in c))
+  assert.ok(!('proceso_codigo' in c))
+  assert.ok(!('orden_servicio' in c.contacto))
+  assert.equal(c.aviso_version, 'biuman-pendiente-v0')
+})
+
+test('construirCuerpo: la marca nunca viaja, con ninguna marca ni autorización', () => {
+  for (const marca of ['lch', 'biuman']) {
+    for (const autoriza of [true, false]) {
+      const c = P.construirCuerpo(lleno({ autoriza }), marca)
+      assert.ok(!('marca' in c), `${marca}/${autoriza}`)
+      assert.ok(!JSON.stringify(c).includes('"marca"'))
+    }
+  }
+})
+
+test('construirCuerpo: clase de petición y copias solo cuando aplican', () => {
+  assert.equal(P.construirCuerpo(lleno({ tipo: 'sugerencia' }), 'lch').peticion_clase, undefined)
+  const copias = P.construirCuerpo(lleno({ tipo: 'peticion', peticion_clase: 'copias', copias_urgencia: 'si' }), 'lch')
+  assert.equal(copias.copias_para_consulta_o_urgencia, true)
+  assert.equal(P.faltaDelRegistro(lleno({ tipo: 'peticion', peticion_clase: 'copias', copias_urgencia: '' })), P.TEXTOS_PQR.faltaCopias)
+  assert.equal(P.faltaDelRegistro({ ...P.formularioVacio() }), P.TEXTOS_PQR.faltaDescripcion)
+  assert.equal(P.faltaDelRegistro(lleno({ autoriza: true, contacto: '' })), P.TEXTOS_PQR.faltaTrio)
+})
+
+test('formularioSucio: vacío no, con algo escrito o con la casilla marcada sí', () => {
+  assert.equal(P.formularioSucio(P.formularioVacio('oviedo'), 'oviedo'), false)
+  assert.equal(P.formularioSucio({ ...P.formularioVacio(), descripcion: 'x' }), true)
+  assert.equal(P.formularioSucio({ ...P.formularioVacio(), autoriza: true }), true)
+})
+
+test('camposDelCliente: los campos del servidor se traducen a controles; los desconocidos se ignoran', () => {
+  assert.deepEqual(P.camposDelCliente(['orden_servicio', 'proceso_codigo', 'algo_raro']), ['orden', 'proceso'])
+  assert.deepEqual(P.camposDelCliente(undefined), [])
+})
+
+test('PQR: la entrada de la orden solo acepta dígitos y tiene tope de largo', () => {
+  const orden = plantillaPqr.match(/<input id="pg-pqr-orden"[^>]*>/)[0]
+  assert.match(orden, /inputmode="numeric"/)
+  assert.match(orden, /maxlength=/)
+  assert.match(formPqr, /f\.orden = d/) // lo que no es dígito se quita al escribir
+})
+
+test('RegistrarPqr: con datos o con el resultado en pantalla, un clic fuera o Esc no cierran', () => {
+  const r = texto[join(CARPETA_PQR, 'RegistrarPqr.vue')]
+  assert.match(r, /@interact-outside="retener" @escape-key-down="retener"/)
+  assert.match(r, /if \(ocupado\.value\) ev\.preventDefault\(\)/)
+  assert.match(r, /@ocupado="ocupado = \$event"/)
+  assert.match(formPqr, /resultado\.value !== null \|\| formularioSucio/)
+})
+
+test('los botones nunca quedan vacíos en modo ícono (hay ícono por omisión)', () => {
+  assert.match(texto[join(CARPETA_PQR, 'RegistrarPqr.vue')], /<slot name="icono"><MessagesSquare/)
+  assert.match(texto[join(CARPETA, 'ReportarEvento.vue')], /<slot name="icono"><MessageSquareWarning/)
 })
 
 test('PQR: tras registrar se muestran solo el consecutivo y el recibo, y el formulario se vacía', () => {
@@ -225,40 +310,84 @@ test('crearPqrApi: una sola llamada, POST ${apiBase}/pqr, con la sesión', async
   assert.throws(() => crearPqrApi({ apiBase: '//otro.example/api' }), /ruta relativa/)
 })
 
-test('interpretarErrorPqr: reglas sin texto, mensajes de la PQR y el del servidor cuando lo hay', async () => {
-  const phi = interpretarErrorPqr(422, { detail: { mensaje: 'x', reglas: ['regla_a'] } })
+test('interpretarErrorPqr: el portón da reglas filtradas, nunca texto', () => {
+  const phi = interpretarErrorPqr(422, { detail: { mensaje: 'x', reglas: ['regla_a', '<b>inyectada</b>', 'x'.repeat(65), 7] } })
   assert.equal(phi.causa, 'phi')
   assert.deepEqual(phi.reglas, ['regla_a'])
   assert.match(phi.mensaje, /No escribas números de documento ni resultados aquí/)
-  assert.match(interpretarErrorPqr(403, null).mensaje, /registrar una PQR/)
-  assert.equal(interpretarErrorPqr(403, { detail: 'Texto corto del servidor.' }).mensaje, 'Texto corto del servidor.')
-  assert.equal(interpretarErrorPqr(422, { detail: { errores: [{ codigo: 'X', campo: 'aviso_version', mensaje: 'Esa versión no es de esta marca.' }] } }).mensaje, 'Esa versión no es de esta marca.')
-  const v = interpretarErrorPqr(422, { detail: [{ loc: ['body', 'contacto', 'orden_servicio'], msg: 'dato escrito', input: 'dato' }] })
-  assert.deepEqual(v.campos, ['contacto'])
-  assert.ok(!JSON.stringify(v).includes('dato'))
-  const api = crearPqrApi({ apiBase: '/mi-app/api', fetch: async () => { throw new TypeError('x') } })
-  await assert.rejects(api.registrar({}), (e) => e instanceof ErrorPqrApi && e.detalle.causa === 'red')
 })
 
-test('sondearAcciones: falla cerrado y solo pregunta al BFF de la app', async () => {
-  const rutas = []
-  const responde = mapa => async (url) => {
-    rutas.push(url)
-    const r = mapa[url]
-    if (r === 'red') throw new TypeError('x')
-    return r ? new Response(JSON.stringify(r.cuerpo ?? {}), { status: r.status }) : new Response('', { status: 404 })
+test('interpretarErrorPqr: 401, 403, 404, 503 y 500 dan el texto de la PQR, nunca el detail crudo', () => {
+  const crudos = ['Not Found', 'Missing capability: pqr.registrar', 'Not authenticated', 'Texto corto del servidor.']
+  for (const [status, causa] of [[401, 'sesion'], [403, 'permiso'], [404, 'apagado'], [503, 'reglas'], [500, 'otro']]) {
+    for (const detail of crudos) {
+      const e = interpretarErrorPqr(status, { detail })
+      assert.equal(e.causa, causa)
+      assert.equal(e.mensaje, P.ERRORES_PQR[causa], `${status} ${detail}`)
+    }
   }
-  const todo = await sondearAcciones({ apiBase: '/mi-app/api', fetch: responde({
-    '/mi-app/api/eventos/disponible': { status: 200 },
-    '/mi-app/api/pqr/disponible': { status: 200 },
-    '/mi-app/api/eventos/procesos': { status: 200, cuerpo: [{ codigo: 'P1', nombre: 'Proceso Ejemplo', extra: 'x' }] },
-  }) })
+  assert.match(interpretarErrorPqr(403, null).mensaje, /registrar una PQR/)
+})
+
+test('interpretarErrorPqr: el 422 de negocio sí pinta su mensaje y marca su campo', () => {
+  const v = interpretarErrorPqr(422, { detail: { errores: [{ codigo: 'X', campo: 'aviso_version', mensaje: 'Esa versión no es de esta marca.' }] } })
+  assert.equal(v.mensaje, 'Esa versión no es de esta marca.')
+  assert.deepEqual(v.campos, ['aviso_version'])
+  assert.equal(interpretarErrorPqr(422, { detail: { errores: [{ campo: 'x', mensaje: '<html>' }] } }).mensaje, P.ERRORES_PQR.validacion)
+})
+
+test('interpretarErrorPqr: el 422 de esquema toma el ÚLTIMO segmento de loc y nunca msg ni lo escrito', () => {
+  const v = interpretarErrorPqr(422, { detail: [{ loc: ['body', 'contacto', 'orden_servicio'], msg: 'dato escrito', input: 'dato' }] })
+  assert.deepEqual(v.campos, ['orden_servicio'])
+  assert.deepEqual(P.camposDelCliente(v.campos), ['orden'])
+  assert.equal(v.mensaje, P.ERRORES_PQR.validacion)
+  assert.ok(!JSON.stringify(v).includes('dato'))
+})
+
+test('crearPqrApi: un fallo de red dice que pudo quedar registrada, no «intenta de nuevo»', async () => {
+  const api = crearPqrApi({ apiBase: '/mi-app/api', fetch: async () => { throw new TypeError('x') } })
+  await assert.rejects(api.registrar({}), (e) => e instanceof ErrorPqrApi && e.detalle.causa === 'red' && /pregunta a Comunicaciones/.test(e.detalle.mensaje))
+})
+
+const respondeCon = (mapa, rutas = []) => async (url, init) => {
+  rutas.push({ url, init })
+  const r = mapa[url]
+  if (r === 'red') throw new TypeError('x')
+  if (!r) return new Response('', { status: 404 })
+  return new Response(r.crudo ?? JSON.stringify(r.cuerpo), { status: r.status ?? 200, headers: { 'Content-Type': r.crudo ? 'text/html' : 'application/json' } })
+}
+const SI = { cuerpo: { disponible: true } }
+
+test('sondearAcciones: con { disponible: true } y mapa, las dos encendidas; solo pregunta al BFF y sin seguir redirecciones', async () => {
+  const rutas = []
+  const todo = await sondearAcciones({ apiBase: '/mi-app/api', fetch: respondeCon({
+    '/mi-app/api/eventos/disponible': SI,
+    '/mi-app/api/pqr/disponible': SI,
+    '/mi-app/api/eventos/procesos': { cuerpo: [{ codigo: 'P1', nombre: 'Proceso Ejemplo', extra: 'x' }] },
+  }, rutas) })
   assert.deepEqual(todo, { eventos: true, pqr: true, procesos: [{ codigo: 'P1', nombre: 'Proceso Ejemplo' }] })
-  assert.ok(rutas.every(r => r.startsWith('/mi-app/api/')))
-  const nada = await sondearAcciones({ apiBase: '/mi-app/api', fetch: responde({ '/mi-app/api/pqr/disponible': 'red' }) })
+  assert.ok(rutas.every(r => r.url.startsWith('/mi-app/api/') && r.init.redirect === 'error'))
+})
+
+test('sondearAcciones: un HTML con 200 (p. ej. la página de entrada) es apagado', async () => {
+  const r = await sondearAcciones({ apiBase: '/mi-app/api', fetch: respondeCon({
+    '/mi-app/api/eventos/disponible': { crudo: '<!doctype html><title>Entrar</title>' },
+    '/mi-app/api/pqr/disponible': { crudo: '<!doctype html><title>Entrar</title>' },
+  }) })
+  assert.deepEqual(r, { eventos: false, pqr: false, procesos: [] })
+})
+
+test('sondearAcciones: disponible false, la llave ausente, null o un arreglo son apagado', async () => {
+  for (const cuerpo of [{ disponible: false }, {}, null, [true], { disponible: 'true' }]) {
+    const r = await sondearAcciones({ apiBase: '/mi-app/api', fetch: respondeCon({ '/mi-app/api/pqr/disponible': { cuerpo } }) })
+    assert.equal(r.pqr, false, JSON.stringify(cuerpo))
+  }
+})
+
+test('sondearAcciones: red caída, 404 y eventos sin mapa de procesos dejan apagado', async () => {
+  const nada = await sondearAcciones({ apiBase: '/mi-app/api', fetch: respondeCon({ '/mi-app/api/pqr/disponible': 'red' }) })
   assert.deepEqual(nada, { eventos: false, pqr: false, procesos: [] })
-  // eventos encendido pero sin mapa de procesos: la acción no se ofrece
-  const sinMapa = await sondearAcciones({ apiBase: '/mi-app/api', fetch: responde({ '/mi-app/api/eventos/disponible': { status: 200 } }) })
+  const sinMapa = await sondearAcciones({ apiBase: '/mi-app/api', fetch: respondeCon({ '/mi-app/api/eventos/disponible': SI, '/mi-app/api/eventos/procesos': { cuerpo: { no: 'es un arreglo' } } }) })
   assert.equal(sinMapa.eventos, false)
 })
 
