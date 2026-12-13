@@ -37,6 +37,7 @@ package (RFC 0008 Q3).
 | `scripts/check-token-usage.mjs` | CI gate: every color utility resolves to a **defined** `--color-*` token. An undefined token emits no CSS, so the element renders with no color and nothing fails. **Two rules:** (1) a typo inside a family we own — `bg-status-danger` when the token is `status-error`; (2) a name that is neither ours nor Tailwind's — catches a family renamed out of existence, which rule 1 structurally cannot see (`bg-error-fill`, measured in lab-qc). Rule 2 keeps a small `TW_KEYWORDS` allowlist; an unfamiliar-but-valid utility value fails loudly and costs one line. Escape hatch: `lint-allow-token`. |
 | `scripts/check-contrast.mjs` | CI gate (Layer-D): WCAG AA on token pairs; warns on the locked light pastels (Recepción/Clientes). |
 | `scripts/check-font-allowlist.mjs` | CI gate (Layer-D): only the 4 sanctioned font families (Fraunces, DM Sans, IBM Plex Mono, JetBrains Mono) are referenced. |
+| `scripts/check-same-origin-api.mjs` | CI gate (RFC 0013): el navegador habla sólo con su propio backend, en el mismo origen. Falla si la base del API (`apiBase`, `apiBaseUrl`, `apiUrl`, `apiBaseURL` o las que declares) cae por defecto en una URL absoluta o de protocolo relativo, si la base sale de `process.env` sin coercionar, o si el código de `app/` llama a una URL `http(s)://` absoluta. La superficie de SSO (RFC 0002) está exceptuada. Se adopta en tu `lint-check` — ver **Same-origin** abajo. |
 | `eslint.config.mjs` | ESLint template (`withNuxt(...)` wrapper + Pháros overrides). Requires `@nuxt/eslint` + `nuxt prepare`. Copied verbatim by the sync; **overwritten on each sync run**. |
 | `.github/workflows/pharos-lint-check.yml` | Standalone GitHub Actions workflow (`pnpm lint-check`). Dedicated file so the sync can overwrite it without touching the app's main `ci.yml`. |
 | `pre-commit.snippet.yaml` | Reference block to **merge** into an app's existing `.pre-commit-config.yaml` (never replaces it — org policy hooks live there). |
@@ -177,3 +178,59 @@ LCH and Biuman are **tenants**, not parents. A tenant never prefixes an app name
 (`Pháros · Números`, never "LCH Pháros"). The maker is **Interval · The Human Tech Co.**,
 credited only in the footer/app-shell chrome (BRAND.md §10). The palette this
 contract draws from is the LCH colour set (`Interval-Col/brand-assets` → `hematologico/LCH-BRAND.md` (privado)).
+
+
+## Same-origin (`check-same-origin-api.mjs`, RFC 0013)
+
+El sync copia el portón con los demás `check-*.mjs`, pero **no corre solo**: cada app lo encadena
+en su `lint-check` (en `package.json`, desde la carpeta que contiene `app/` y `nuxt.config.ts`):
+
+```json
+"lint-check": "eslint . --max-warnings 0 && … && node scripts/check-same-origin-api.mjs"
+```
+
+En un monorepo con varias apps Nuxt se corre una vez por app. Cierra por el lado seguro: si no
+puede ver un valor, falla y pide una excepción revisada.
+
+**Qué revisa**
+
+1. `nuxt.config`, sólo dentro de `runtimeConfig.public` (el salto del servidor, privado, sí es
+   absoluto). Vigila toda clave que termine en `Url`/`URL`/`Base`/`BaseUrl`, las `apiKeys`
+   configuradas y, por valor, cualquier clave pública con una URL absoluta (también en objetos
+   anidados). Lee la expresión completa y las constantes que use: falla con un literal absoluto o
+   con `process.env`/`import.meta.env` que no pase por un coercionador (`resolveClientApiBase`,
+   `deriveApiBase`, o los de `coercers`).
+2. `app/`: falla todo literal `http(s)://`, `ws(s)://` o `//host` fuera de comentarios. Se excluyen
+   `*.spec.*`/`*.test.*`, la **navegación** (ver abajo), el código generado (`app/lib/api/generated/`), `www.w3.org` y la
+   superficie de SSO (RFC 0002: host conocido + prefijo de ruta, por URL parseada).
+3. El despliegue: el valor de `NUXT_PUBLIC_<CLAVE>` en `docker-compose*.yml`,
+   `.github/workflows/*.yml`, `Dockerfile*` y `.env.production` (de `.env.example` sólo cuentan los
+   nombres; nunca se leen `.env` reales). Un literal absoluto falla siempre. Un valor que viene de
+   una variable no se puede ver y falla, salvo que su defecto visible sea relativo
+   (`${X:-/app/api}`) o la clave esté en `externalKeys`.
+
+**Configuración opcional** — `.same-origin.json` junto a `nuxt.config.ts`; es un archivo revisado:
+va en el PR de la app y lo ve su CODEOWNERS.
+
+```json
+{
+  "apiKeys": ["backendApi"],
+  "coercers": ["miCoercionador"],
+  "deployFiles": ["docker-compose.deploy.yml", ".github/workflows/ci-cd.yml"],
+  "externalKeys": [{ "key": "webSocketUrl", "reason": "motivo revisado, al menos 15 caracteres" }],
+  "allow": [{ "file": "app/lib/ejemplo.ts", "match": "https://cdn.example/estatico.json",
+              "reason": "archivo estático público, sin datos de la persona" }]
+}
+```
+
+- `allow`: una entrada por URL; `match` es una URL absoluta con host y se compara por host + prefijo de ruta (en el límite de un segmento), no por texto.
+- `${X:-/ruta}` **confía en el defecto visible**: el portón no ve el valor que el entorno ponga en `X`. Una URL absoluta visible (esquema o `//` al inicio, o `://` tras una variable) falla siempre, sea cual sea la clave y haya o no `externalKeys`.
+- **Navegación vs llamadas** (decisión de German, 2026-12-13: «los enlaces de navegación no cuentan, sólo las llamadas»). En la plantilla de un `.vue` no se marcan el `href` estático de `<a>` ni el `href`/`to` estático de `NuxtLink`/`RouterLink` (tampoco `:href="'https://…'"` con un literal simple). Siguen marcados `src`, `action` y `srcset` (scripts, iframes, formularios, imágenes), un `:href` calculado que contenga una URL, y todo literal absoluto dentro de `<script>` o de un `.ts` (llamadas, constantes, `baseURL`).
+- `linkFiles` (`{ "file", "reason" }`): para un `.ts` que es una **lista de enlaces** (p. ej. referencias bibliográficas). Sus URLs se aceptan como datos, pero si el archivo usa `$fetch`, `fetch`, `useFetch`, `useLazyFetch`, `useAsyncData`, `WebSocket`, `EventSource`, `axios`, `ofetch`, `sendBeacon` o `XMLHttpRequest`, el archivo falla entero. Una entrada que ya no exime nada (el archivo no existe o ya no tiene URLs) falla.
+- `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
+- `deployFiles` (monorepo): limita los archivos de despliegue revisados a los de esa app.
+- Toda excepción que ya no se use **falla**, para que las listas no se pudran.
+- Sin `.git` sobre la app, pasa `--repo-root=<dir>`; si no, el portón avisa y sólo mira la carpeta.
+- `public:` debe ser un literal (o una constante que lo sea) y una clave vigilada sólo admite literales, constantes resueltas y coercionadores; todo `process.env` debe ir dentro de uno. Un `deployFiles` que no coincide con ningún archivo falla.
+- `--solo-codigo=<dir>` revisa sólo el código de esa carpeta (lo usa el CI del registry sobre `app/`).
+- Pruebas: `node --test scripts/test_same_origin_gate.mjs`.
