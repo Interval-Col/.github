@@ -105,3 +105,49 @@ test('app sin base declarada: pasa; sin nuxt.config: falla', () => {
   const vacio = join(raiz, 'vacio'); mkdirSync(vacio)
   assert.equal(correr(vacio).code, 1)
 })
+
+// ── Claves públicas de URL y valores de despliegue ────────────────────────────────────────
+const cfgUrl = "export default defineNuxtConfig({ runtimeConfig: { public: { apiBase: '/demo/api', schedulingApiUrl: '', ssoApiUrl: '' } } })"
+
+test('compose con URL absoluta para una clave pública de URL: falla', () => {
+  const d = app('dep-compose', cfgUrl, {}, {
+    'docker-compose.deploy.yml': 'services:\n  web:\n    environment:\n      - NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/queue/api\n',
+  })
+  const r = correr(d)
+  assert.equal(r.code, 1)
+  assert.match(r.out, /schedulingApiUrl/)
+})
+
+test('workflow con ${{ vars.X }} sin lista de excepciones: falla (cierra por el lado seguro)', () => {
+  const d = app('dep-vars', cfgUrl, {}, {
+    '.github/workflows/deploy.yml': 'jobs:\n  d:\n    env:\n      NUXT_PUBLIC_SCHEDULING_API_URL: ${{ vars.NUXT_PUBLIC_SCHEDULING_API_URL }}\n',
+  })
+  const r = correr(d)
+  assert.equal(r.code, 1)
+  assert.match(r.out, /variable externa/)
+})
+
+test('workflow con ${{ vars.X }} y clave en externalKeys con motivo: pasa', () => {
+  const d = app('dep-vars-ok', cfgUrl, {}, {
+    '.github/workflows/deploy.yml': 'jobs:\n  d:\n    env:\n      NUXT_PUBLIC_SCHEDULING_API_URL: ${{ vars.NUXT_PUBLIC_SCHEDULING_API_URL }}\n',
+    '.same-origin.json': JSON.stringify({ externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido detrás del proxy, revisado en el PR de adopción' }] }),
+  })
+  assert.equal(correr(d).code, 0)
+})
+
+test('despliegue con valor relativo y clave SSO externa: pasa', () => {
+  const d = app('dep-rel', cfgUrl, {}, {
+    'docker-compose.yml': 'services:\n  web:\n    environment:\n      NUXT_PUBLIC_SCHEDULING_API_URL: /queue/api\n      NUXT_PUBLIC_SSO_API_URL: ${SSO}\n',
+  })
+  assert.equal(correr(d).code, 0)
+})
+
+test('clave pública de URL con defecto absoluto (no sólo apiBase): falla', () => {
+  const d = app('def-abs', "export default defineNuxtConfig({ runtimeConfig: { public: { apiBase: '/x', usersApiUrl: 'https://u.example' } } })")
+  assert.equal(correr(d).code, 1)
+})
+
+test('externalKeys huérfana: falla', () => {
+  const d = app('ext-huerfana', cfgUrl, {}, { '.same-origin.json': JSON.stringify({ externalKeys: [{ key: 'noExiste', reason: 'ya no existe esta clave en la app' }] }) })
+  assert.equal(correr(d).code, 1)
+})

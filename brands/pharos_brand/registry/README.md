@@ -206,6 +206,15 @@ va en el PR de la app y lo ve su CODEOWNERS.
   proxy del servidor (`backendBase`…) **no** se vigila: ése sí es absoluto.
 - Cada excepción exige `file`, `match` (subcadena de la línea) y un `reason` real (≥ 15
   caracteres). Una excepción que ya no coincide con nada **falla**, para que la lista no se pudra.
+- **También se vigila lo que el despliegue le pone a la clave.** El defecto de `nuxt.config` no es
+  el valor que corre: `schedulingApiUrl: ''` pasa el config y el despliegue la fija en una URL
+  absoluta. El portón vigila toda clave de `runtimeConfig.public` que termine en `Url`/`URL`/`Base`/
+  `BaseUrl` (menos las de SSO, `sso*`) y busca `NUXT_PUBLIC_<CLAVE>` en `docker-compose*.yml` y en
+  `.github/workflows/*.yml` (de la app y de la raíz del repo; nunca lee `.env` reales). Falla si el
+  valor es absoluto, y **también si viene de una variable** (`${{ vars.X }}`, `secrets.X`, `${X}`):
+  no puede ver su valor, así que falla por el lado seguro. Si es legítimo, decláralo con motivo:
+  `"externalKeys": [{ "key": "webSocketUrl", "reason": "…" }]`. Esa lista se revisa en el PR de la
+  app y una entrada que ya no coincide con nada falla.
 - Sin clave de base declarada el portón pasa (app sin backend propio), pero la comprobación de
   llamadas absolutas desde `app/` sigue corriendo.
 - Pruebas: `node --test scripts/test_same_origin_gate.mjs`.

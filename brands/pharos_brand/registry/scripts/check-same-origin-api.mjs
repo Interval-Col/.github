@@ -67,7 +67,7 @@
  *   - Comentarios y documentación.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 const RAIZ = process.cwd()
 const ARGS = process.argv.slice(2)
@@ -280,6 +280,103 @@ if (!mApi) {
       )
     }
   }
+}
+
+// ── (3) Claves públicas de URL y lo que valen EN EL DESPLIEGUE ─────────────────────────────
+// 🔴 El defecto de `nuxt.config` no es el valor que corre. `schedulingApiUrl: ''` pasa cualquier
+// revisión del config y, aun así, el despliegue la pone en `https://…/queue/api`: el navegador
+// cruza de origen y el portón de arriba no se entera. Por eso se vigila TODA clave pública que
+// parezca una URL o una base, y se mira dónde el despliegue la fija.
+//
+// Cierra por el lado seguro: si el valor viene de una variable (`${{ vars.X }}`, `secrets.X`,
+// `${X}`), el portón no puede verlo ⇒ falla a menos que la clave esté en `externalKeys` de
+// `.same-origin.json` con un motivo revisado. La superficie de SSO (`sso*`) queda exceptuada.
+const esSso = k => /^sso/i.test(k)
+const NOMBRE_URL = /^[A-Za-z0-9_$]+(?:Url|URL|Base|BaseUrl)$/
+
+/** Cuerpo del bloque `public: { … }` con llaves balanceadas (respeta cadenas). */
+function bloquePublico(texto) {
+  const m = texto.match(/\bpublic\s*:\s*\{/)
+  if (!m) return ''
+  let prof = 0, comilla = null
+  for (let i = m.index + m[0].length - 1; i < texto.length; i++) {
+    const c = texto[i]
+    if (comilla) { if (c === '\\') i++; else if (c === comilla) comilla = null; continue }
+    if (c === "'" || c === '"' || c === '`') { comilla = c; continue }
+    if (c === '{') prof++
+    else if (c === '}' && --prof === 0) return texto.slice(m.index + m[0].length, i)
+  }
+  return ''
+}
+/** Sólo el primer nivel del bloque: quita los `{…}` anidados. */
+const primerNivel = b => { let o = '', p = 0; for (const c of b) { if (c === '{') p++; else if (c === '}') p--; else if (p === 0) o += c } return o }
+
+const clavesPublicas = new Map() // nombre → valor por defecto (texto crudo) o null
+for (const m of primerNivel(bloquePublico(sinCom)).matchAll(/(?:^|[,\s])([A-Za-z0-9_$]+)\s*(?::\s*([^,\n]*))?(?=,|\n|$)/g)) {
+  const k = m[1]
+  if (NOMBRE_URL.test(k) || CLAVES.includes(k)) clavesPublicas.set(k, (m[2] ?? '').trim())
+}
+for (const k of usuario.apiKeys ?? []) if (!clavesPublicas.has(k)) clavesPublicas.set(k, '')
+
+const EXTERNAS = new Map()
+for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
+  if (!e || typeof e.key !== 'string' || typeof e.reason !== 'string' || e.reason.trim().length < 15) {
+    fallos.push(`.same-origin.json  externalKeys[${i}] inválida: pide \`key\` y un \`reason\` de verdad (≥ 15 caracteres).`)
+    continue
+  }
+  EXTERNAS.set(e.key, { ...e, usada: false })
+}
+const aEnv = k => 'NUXT_PUBLIC_' + k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()
+const absoluta = v => /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(v)
+
+// (3a) defecto absoluto en cualquier clave pública de URL (no sólo `apiBase`)
+for (const [k, crudo] of clavesPublicas) {
+  const lit = (crudo.match(/^['"`]([^'"`]*)['"`]/) ?? [])[1]
+  if (lit && absoluta(lit) && !esSso(k) && !EXTERNAS.has(k)) {
+    if (!CLAVES.includes(k)) {   // las de CLAVES ya se avisaron arriba
+      fallos.push(`${nombreCfg}  \`${k}\` cae por defecto en una URL absoluta «${lit}». Si el navegador la llama, sale de su origen (RFC 0013).`)
+    }
+  }
+  if (EXTERNAS.has(k)) EXTERNAS.get(k).usada = true
+}
+
+// (3b) el valor que le pone el despliegue
+function raizRepo() {
+  let d = RAIZ
+  for (;;) {
+    if (existsSync(join(d, '.git'))) return d
+    const up = dirname(d)
+    if (up === d) return RAIZ
+    d = up
+  }
+}
+const DESPLIEGUE = new Set()
+for (const base of new Set([RAIZ, raizRepo()])) {
+  if (!existsSync(base)) continue
+  for (const n of readdirSync(base)) if (/^docker-compose.*\.ya?ml$/.test(n) || /^compose.*\.ya?ml$/.test(n)) DESPLIEGUE.add(join(base, n))
+  const wf = join(base, '.github', 'workflows')
+  if (existsSync(wf)) for (const n of readdirSync(wf)) if (/\.ya?ml$/.test(n)) DESPLIEGUE.add(join(wf, n))
+}
+const porEnv = new Map([...clavesPublicas.keys()].filter(k => !esSso(k)).map(k => [aEnv(k), k]))
+const vistas = new Set()
+for (const ruta of DESPLIEGUE) {
+  const rel = relative(RAIZ, ruta).replace(/\\/g, '/')
+  readFileSync(ruta, 'utf8').split('\n').forEach((linea, i) => {
+    const m = linea.match(/^\s*(?:-\s*)?(NUXT_PUBLIC_[A-Z0-9_]+)\s*(?::|=)\s*(.*?)\s*$/)
+    if (!m || !porEnv.has(m[1])) return
+    const clave = porEnv.get(m[1])
+    const valor = m[2].replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '')
+    if (EXTERNAS.has(clave)) { EXTERNAS.get(clave).usada = true; return }
+    if (/\$\{\{|\$\{?[A-Za-z_]/.test(valor)) {
+      fallos.push(`${rel}:${i + 1}  \`${clave}\` (${m[1]}) se fija desde una variable externa: el portón no puede ver su valor y, si es absoluto, el navegador cruza de origen. Si es legítimo, decláralo en \`externalKeys\` de .same-origin.json con el motivo revisado.`)
+    } else if (absoluta(valor)) {
+      fallos.push(`${rel}:${i + 1}  \`${clave}\` (${m[1]}) se despliega con la URL ABSOLUTA «${valor}». El navegador saldría del origen (RFC 0013).`)
+    }
+    vistas.add(clave)
+  })
+}
+for (const [k, e] of EXTERNAS) {
+  if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no coincide con ninguna clave pública ni con el despliegue — bórrala.`)
 }
 
 if (existsSync(join(RAIZ, 'app'))) recorre(join(RAIZ, 'app'))
