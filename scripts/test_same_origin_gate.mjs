@@ -84,9 +84,10 @@ test('#6 un «/**» en una cadena no ciega el portón; los comentarios y los *.s
   }))
 })
 test('#5 SSO por URL parseada: ruta real pasa; subdominio engañoso o ruta de API no', () => {
-  pasa(app('sso', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = `https://devapps.hematologico.com/auth/login`\nconst p = 'https://apps.hematologico.com/'\n" }))
+  pasa(app('sso', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = `https://devapps.hematologico.com/auth/login`\nconst p = 'https://apps.hematologico.com/auth'\n" }))
   falla(app('sso-falso', pub("apiBase: '/ok'"), { 'app/a.ts': "$fetch('https://devapps.hematologico.com.evil.example/auth/x')\n" }))
   falla(app('sso-api', pub("apiBase: '/ok'"), { 'app/a.ts': "$fetch('https://apps.hematologico.com/finance/api/x')\n" }))
+  falla(app('sso-raiz', pub("apiBase: '/ok'"), { 'app/a.ts': "const p = 'https://apps.hematologico.com/'\n" }))   // N5: la raíz ya no está exceptuada
   falla(app('sso-clave', pub("apiBase: '/ok', ssoEvil: 'https://otro.example'")))
 })
 test('#11 excepciones: una entrada por URL, con host real y motivo; las huérfanas fallan', () => {
@@ -132,7 +133,9 @@ test('SSO por nombre cerrado y valores relativos en el despliegue: pasa', () => 
 test('#13 monorepo: deployFiles limita los archivos revisados', () => {
   const malo = { 'docker-compose.otra.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: https://api.example/q') }
   falla(app('mono', CFG_URL, malo))
-  pasa(app('mono-ok', CFG_URL, { ...malo, '.same-origin.json': { deployFiles: ['docker-compose.esta.yml'] } }))
+  pasa(app('mono-ok', CFG_URL, { ...malo, 'docker-compose.esta.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: /q'), '.same-origin.json': { deployFiles: ['docker-compose.esta.yml'] } }))
+  // N8: una entrada de deployFiles que no coincide con ningún archivo es huérfana
+  falla(app('mono-huerfana', CFG_URL, { ...malo, '.same-origin.json': { deployFiles: ['docker-compose.otra.yml', 'no-existe.yml'] } }), /no-existe\.yml/)
 })
 test('externalKeys huérfana o sin motivo: falla', () => {
   falla(app('ext-huerfana', CFG_URL, { '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido revisado en el PR' }] } }), /ya no se fija/)
@@ -150,4 +153,67 @@ test('app sin base declarada pasa; sin nuxt.config o sin app/ falla', () => {
   pasa(app('sin-base', 'export default defineNuxtConfig({})'))
   const vacio = join(raiz, 'vacio'); mkdirSync(vacio)
   assert.equal(correr(vacio).code, 1)
+})
+
+// ── Segunda ronda de revisión (N1–N12) ────────────────────────────────────────────────────
+test('N1 `public` no literal: spread, constante o importado', () => {
+  falla(app('n1-spread', pub("apiBase: '/ok', ...extra")), /no puede leer|spread/)
+  falla(app('n1-import', "export default defineNuxtConfig({ runtimeConfig: { public: publicCfg } })"), /no es un objeto literal/)
+  falla(app('n1-const', "const pc = { apiBase: 'https://x.example' }\nexport default defineNuxtConfig({ runtimeConfig: { public: pc } })"))
+  pasa(app('n1-const-ok', "const pc = { apiBase: '/ok' }\nexport default defineNuxtConfig({ runtimeConfig: { public: pc } })"))
+})
+test('N2 una clave vigilada sólo admite literales, constantes y coercionadores', () => {
+  falla(app('n2-llamada', "import { f } from './x'\n" + pub('apiBase: f()')), /«f»/)
+  falla(app('n2-ident', "import { base } from './x'\n" + pub('apiBase: base')), /«base»/)
+  falla(app('n2-destruct', "const { b } = cfg()\n" + pub('apiBase: b')), /«b»|«cfg»/)
+  falla(app('n2-plantilla', "const h = 'x'\n" + pub('apiBase: `/${h}/api`')), /plantilla/)
+  pasa(app('n2-ok', "const base = '/a'\n" + pub('apiBase: base')))
+})
+test('N3 todo process.env debe quedar dentro de un coercionador', () => {
+  falla(app('n3-fuera', "const apiBase = resolveClientApiBase('/api') + process.env.X\n" + pub('apiBase')), /SIN COERCIONAR/)
+  falla(app('n3-meta', pub("apiBase: import.meta.env.X ?? '/a'")), /SIN COERCIONAR/)
+  pasa(app('n3-dentro', "const apiBase = resolveClientApiBase(process.env.X ?? '/api')\n" + pub('apiBase')))
+})
+test('N4 cualquier NUXT_PUBLIC_* con URL absoluta falla, aunque la clave no esté en nuxt.config', () => {
+  falla(app('n4', pub("apiBase: '/ok'"), { 'docker-compose.yml': compose('NUXT_PUBLIC_ALGO_RARO: https://x.example/q') }), /ABSOLUTA/)
+})
+test('N5 en el despliegue la excepción SSO es sólo por las claves cerradas, no por el valor', () => {
+  pasa(app('n5-ok', pub("apiBase: '/ok', ssoPortalUrl: ''"), { 'docker-compose.yml': compose('NUXT_PUBLIC_SSO_PORTAL_URL: https://devapps.hematologico.com/') }))
+  falla(app('n5-valor', pub("apiBase: '/ok', schedulingApiUrl: ''"), { 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: https://devapps.hematologico.com/auth') }), /ABSOLUTA/)
+})
+test('N6 cadenas que terminan en «://» o «//» (esquema + host concatenados)', () => {
+  falla(app('n6-a', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = 'https://' + host\n" }), /concatenación/)
+  falla(app('n6-b', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = '//' + host\n" }), /concatenación/)
+  pasa(app('n6-guarda', pub("apiBase: '/ok'"), { 'app/a.ts': "export const ok = v => v.startsWith('/') && !v.startsWith('//')\n" }))
+  falla(app('n6-c', pub("apiBase: '/ok'"), { 'app/a.ts': 'const u = `${proto}://${host}/x`\n' }))
+})
+test('N7 un esquema visible antes de una variable cuenta como absoluto, aun con externalKeys', () => {
+  const ext = { '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido revisado en el PR de adopción' }] } }
+  falla(app('n7-a', CFG_URL, { ...ext, 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: https://${HOST}/q') }), /ABSOLUTA/)
+  falla(app('n7-b', CFG_URL, { ...ext, '.github/workflows/d.yml': 'env:\n  NUXT_PUBLIC_SCHEDULING_API_URL: https://${{ vars.H }}/q\n' }), /ABSOLUTA/)
+  falla(app('n7-c', CFG_URL, { ...ext, 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: ${SCHEME}://h/q') }), /ABSOLUTA/)
+})
+test('N9 `.invalid` y `pmtiles://`', () => {
+  pasa(app('n9-invalid', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = 'https://ejemplo.invalid/x'\n" }))
+  falla(app('n9-pmtiles', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = 'pmtiles://otro.example/x.pmtiles'\n" }))
+})
+test('N9 modo --solo-codigo (el CI del registry lo corre sobre registry/app/)', () => {
+  const d = app('solo', pub("apiBase: '/ok'"), { 'app/a.ts': "await $fetch('https://otro.example/x')\n" })
+  assert.equal(correr(d, '--solo-codigo=app').code, 1)
+  const l = app('solo-ok', 'sin nuxt.config valido', { 'app/a.ts': 'export const a = 1\n' })
+  assert.equal(correr(l, '--solo-codigo=app').code, 0)
+})
+test('N10 `//` en la plantilla de un .vue no es un comentario; en <script> sí', () => {
+  falla(app('n10-plantilla', pub("apiBase: '/ok'"), { 'app/a.vue': "<template>\n  <p>Visita // y luego</p>\n  <a href=\"https://otro.example/x\">x</a>\n</template>\n" }), /a\.vue:3/)
+  pasa(app('n10-script', pub("apiBase: '/ok'"), { 'app/a.vue': "<script setup>\n// https://otro.example/x\n</script>\n<template><p>hola</p></template>\n" }))
+})
+test('N11 `allow` compara host + prefijo de ruta, no texto', () => {
+  const e = match => ({ '.same-origin.json': { allow: [{ file: 'app/a.ts', match, reason: 'archivo estático público, sin datos de la persona' }] } })
+  const f = u => ({ 'app/a.ts': `await $fetch('${u}')\n` })
+  falla(app('n11-host', pub("apiBase: '/ok'"), { ...f('https://cdn.example.evil/a.json'), ...e('https://cdn.example') }))
+  falla(app('n11-seg', pub("apiBase: '/ok'"), { ...f('https://cdn.example/a.json.evil'), ...e('https://cdn.example/a') }))
+  pasa(app('n11-ok', pub("apiBase: '/ok'"), { ...f('https://cdn.example/a/b.json'), ...e('https://cdn.example/a') }))
+})
+test('N12 lee .tsx/.mts/.cjs', () => {
+  for (const ext of ['tsx', 'mts', 'cjs']) falla(app(`n12-${ext}`, pub("apiBase: '/ok'"), { [`app/a.${ext}`]: "fetch('https://otro.example/x')\n" }))
 })

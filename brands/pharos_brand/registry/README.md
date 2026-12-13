@@ -221,9 +221,12 @@ va en el PR de la app y lo ve su CODEOWNERS.
 }
 ```
 
-- `allow`: una entrada por URL; `match` es una URL absoluta con host que aparece en el archivo.
+- `allow`: una entrada por URL; `match` es una URL absoluta con host y se compara por host + prefijo de ruta (en el límite de un segmento), no por texto.
+- `${X:-/ruta}` **confía en el defecto visible**: el portón no ve el valor que el entorno ponga en `X`. Una URL absoluta visible (esquema o `//` al inicio, o `://` tras una variable) falla siempre, sea cual sea la clave y haya o no `externalKeys`.
 - `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
 - `deployFiles` (monorepo): limita los archivos de despliegue revisados a los de esa app.
 - Toda excepción que ya no se use **falla**, para que las listas no se pudran.
 - Sin `.git` sobre la app, pasa `--repo-root=<dir>`; si no, el portón avisa y sólo mira la carpeta.
+- `public:` debe ser un literal (o una constante que lo sea) y una clave vigilada sólo admite literales, constantes resueltas y coercionadores; todo `process.env` debe ir dentro de uno. Un `deployFiles` que no coincide con ningún archivo falla.
+- `--solo-codigo=<dir>` revisa sólo el código de esa carpeta (lo usa el CI del registry sobre `app/`).
 - Pruebas: `node --test scripts/test_same_origin_gate.mjs`.

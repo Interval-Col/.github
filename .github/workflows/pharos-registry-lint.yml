@@ -92,6 +92,10 @@ jobs:
       # Portón same-origin (RFC 0013): apps de juguete en un directorio temporal.
       - name: Pruebas del portón same-origin
         run: node --test scripts/test_same_origin_gate.mjs
+      # El propio código del registry cumple el portón: nada de URLs absolutas en `registry/app/`.
+      - name: Portón same-origin sobre registry/app
+        working-directory: brands/pharos_brand/registry
+        run: node scripts/check-same-origin-api.mjs --solo-codigo=app
       - name: Correr los gates sobre el registry
         working-directory: brands/pharos_brand/registry
         run: |

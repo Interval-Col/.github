@@ -1,0 +1,9 @@
+{
+  "allow": [
+    {
+      "file": "app/lib/mapa.ts",
+      "match": "pmtiles://${o.url}",
+      "reason": "prefijo del protocolo PMTiles sobre una URL que ya se validó same-origin arriba (R2)"
+    }
+  ]
+}

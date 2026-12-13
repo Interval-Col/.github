@@ -61,7 +61,7 @@ const SSO_CLAVES = new Set(['ssoPortalUrl', 'ssoLoginUrl', 'ssoApiUrl'])
 const SSO_HOSTS = new Set(['apps.hematologico.com', 'devapps.hematologico.com'])
 const SSO_RUTAS = ['/auth', '/sso', '/login', '/logout', '/session']
 const NO_RED = new Set(['www.w3.org'])
-const EXT = new Set(['.ts', '.mjs', '.js', '.vue'])
+const EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.mjs', '.cjs', '.js', '.vue'])
 const IGNORA = ['node_modules/', '.nuxt/', '.output/', 'app/lib/api/generated/']
 
 // ── Un solo tokenizador (cadena / comentario de línea / de bloque) ───────────────────────
@@ -74,14 +74,22 @@ function tokeniza(texto, html = false) {
   const blanco = s => s.replace(/[^\n]/g, ' ')
   let i = 0
   const n = texto.length
+  // En un .vue, `//` y `/* */` sólo son comentarios dentro de <script> (y `/* */` en <style>);
+  // en la plantilla `//` es texto (p. ej. una URL escrita a mano).
+  const rangos = re => html ? [...texto.matchAll(re)].map(m => [m.index, m.index + m[0].length]) : []
+  const rScript = rangos(/<script\b[^>]*>[\s\S]*?<\/script>/g)
+  const rStyle = rangos(/<style\b[^>]*>[\s\S]*?<\/style>/g)
+  const en = (rs, k) => rs.some(([a, b]) => k >= a && k < b)
+  const lineaOk = k => !html || en(rScript, k)
+  const bloqueOk = k => !html || en(rScript, k) || en(rStyle, k)
   while (i < n) {
     const c = texto[i]
     const d = texto[i + 1]
-    if (c === '/' && d === '/') {
+    if (c === '/' && d === '/' && lineaOk(i)) {
       let j = texto.indexOf('\n', i); if (j < 0) j = n
       limpio += blanco(texto.slice(i, j)); i = j; continue
     }
-    if (c === '/' && d === '*') {
+    if (c === '/' && d === '*' && bloqueOk(i)) {
       let j = texto.indexOf('*/', i + 2); j = j < 0 ? n : j + 2
       limpio += blanco(texto.slice(i, j)); i = j; continue
     }
@@ -110,14 +118,15 @@ function tokeniza(texto, html = false) {
 /** Igual que `limpio` pero con el interior de las cadenas en `_`: para leer ESTRUCTURA. */
 function enmascara(limpio, cadenas) {
   const a = [...limpio]
-  for (const { ini, fin } of cadenas) for (let k = ini + 1; k < fin - 1; k++) if (a[k] !== '\n') a[k] = '_'
+  for (const { ini, fin } of cadenas) for (let k = ini + 1; k < fin - 1; k++) if (a[k] !== '\n') a[k] = '\u2588'
   return a.join('')
 }
 const lineaDe = (texto, pos) => texto.slice(0, pos).split('\n').length
 
 // ── URLs ─────────────────────────────────────────────────────────────────────────────────
-const URL_ABS = /(?<![A-Za-z0-9+.\-})\]])(?:(?:https?|wss?):)?\/\/(?=[A-Za-z0-9[$])[^\s'"`<>)]*/gi
-const absoluta = v => /^(?:(?:https?|wss?):)?\/\/\S/i.test(v)
+const URL_ABS = /(?<![A-Za-z0-9+.\-})\]])(?:(?:https?|wss?|pmtiles):)?\/\/(?=[A-Za-z0-9[$])[^\s'"`<>)]*/gi
+const FIN_ABS = /(?<![A-Za-z0-9+.\-})\]])(?:(?:https?|wss?|pmtiles):)?\/\/(?=['"`]?$)/i
+const absoluta = v => /^(?:(?:https?|wss?|pmtiles):)?\/\/\S/i.test(v)
 const relativa = v => v.startsWith('/') && !v.startsWith('//')
 function parsea(u) {
   try { return new URL(u.startsWith('//') ? `https:${u}` : u) } catch { return null }
@@ -126,9 +135,10 @@ function parsea(u) {
 function esUrlSso(u) {
   const p = parsea(u)
   if (!p || !SSO_HOSTS.has(p.hostname)) return false
-  return p.pathname === '/' || SSO_RUTAS.some(r => p.pathname === r || p.pathname.startsWith(`${r}/`))
+  return SSO_RUTAS.some(r => p.pathname === r || p.pathname.startsWith(`${r}/`))
 }
-const noEsRed = u => { const p = parsea(u); return Boolean(p && NO_RED.has(p.hostname)) }
+// `.invalid` es un TLD reservado (RFC 6761): no resuelve, sirve de ejemplo seguro.
+const noEsRed = u => { const p = parsea(u); return Boolean(p && (NO_RED.has(p.hostname) || p.hostname.endsWith('.invalid'))) }
 
 // ── Configuración por app ────────────────────────────────────────────────────────────────
 const rutaCfg = argValor('config')[0] ?? join(RAIZ, '.same-origin.json')
@@ -152,9 +162,17 @@ for (const [i, e] of (usuario.allow ?? []).entries()) {
   }
   ALLOW.push({ ...e, usada: false })
 }
-/** ¿Está esta URL exceptuada en este archivo? (una entrada = una URL) */
+/** ¿Está esta URL exceptuada en este archivo? Se compara por host + prefijo de ruta (en el
+ *  límite de un segmento), no por prefijo de texto; una entrada = una URL. */
 function permitida(rel, url) {
-  const e = ALLOW.find(x => x.file === rel && url.startsWith(x.match))
+  const pu = parsea(url)
+  const e = pu && ALLOW.find(x => {
+    if (x.file !== rel) return false
+    const pm = parsea(x.match)
+    if (!pm || pm.host !== pu.host || (!x.match.startsWith('//') && pm.protocol !== pu.protocol)) return false
+    const r = pm.pathname
+    return pu.pathname === r || (pu.pathname.startsWith(r) && (r.endsWith('/') || pu.pathname[r.length] === '/'))
+  })
   if (e) e.usada = true
   return Boolean(e)
 }
@@ -169,17 +187,30 @@ for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
 
 /** Reporta cada URL absoluta de un conjunto de cadenas, salvo SSO / no-red / excepción revisada.
  *  `linea(c, m)` da el número de línea del hallazgo. */
-function revisaUrls(rel, cadenas, linea, clave = '') {
+function revisaUrls(rel, cadenas, linea, clave = '', texto = '') {
   for (const c of cadenas) {
     for (const m of c.texto.matchAll(URL_ABS)) {
       const url = m[0].replace(/[.,;]+$/, '')
       if (esUrlSso(url) || noEsRed(url) || permitida(rel, url)) continue
       fallos.push(`${rel}:${linea(c, m)}  ${clave ? `\`${clave}\`: ` : ''}URL absoluta «${url}» — el navegador saldría de su origen y se saltaría su propio BFF (RFC 0013). Si es legítima, decláralo en \`allow\` de .same-origin.json.`)
     }
+    // Esquema + host armados por concatenación: la cadena termina en `://` o `//`.
+    const fin = c.texto.match(FIN_ABS)
+    // `v.startsWith('//')` es una GUARDA contra URLs de protocolo relativo, no una URL armada.
+    const guarda = /\.(?:startsWith|endsWith|includes|indexOf)\(\s*$/.test(texto.slice(Math.max(0, c.ini - 24), c.ini))
+    if (fin && !guarda) {
+      fallos.push(`${rel}:${linea(c, { index: fin.index })}  ${clave ? `\`${clave}\`: ` : ''}cadena que termina en «${fin[0]}» — arma una URL absoluta por concatenación y saca al navegador de su origen (RFC 0013).`)
+    }
   }
 }
 
 // ── (1) nuxt.config ──────────────────────────────────────────────────────────────────────
+const SOLO = argValor('solo-codigo')[0]
+if (SOLO) {   // modo «sólo app/»: lo usa el CI del registry sobre `registry/app/` (no hay nuxt.config)
+  if (existsSync(join(RAIZ, SOLO))) recorre(join(RAIZ, SOLO))
+  else fallos.push(`no existe la carpeta \`${SOLO}\`.`)
+  termina()
+}
 const rutaNuxt = ['nuxt.config.ts', 'nuxt.config.mts', 'nuxt.config.js', 'nuxt.config.mjs'].map(n => join(RAIZ, n)).find(existsSync)
 if (!rutaNuxt) {
   console.error('✖ same-origin: no hay `nuxt.config.*` en este directorio. Corre el portón desde la carpeta que contiene `app/`.')
@@ -216,7 +247,10 @@ function entradas(ini, fin, prefijo, out) {
   for (const [a, b] of partes(cfgMask, ini, fin)) {
     const trozo = cfg.slice(a, b)
     const m = trozo.match(/^\s*['"]?([A-Za-z0-9_$]+)['"]?\s*(?::([\s\S]*))?$/)
-    if (!m) continue
+    if (!m) {
+      if (trozo.trim()) fallos.push(`${nombreCfg}:${lineaDe(cfg, a)}  entrada de \`public\` que el portón no puede leer (¿spread, clave calculada o método?): «${trozo.trim().slice(0, 40)}». Escríbela como clave literal.`)
+      continue
+    }
     const clave = m[1]
     const ruta = prefijo ? `${prefijo}.${clave}` : clave
     const expr = m[2] === undefined ? clave : m[2].trim()
@@ -228,7 +262,7 @@ function entradas(ini, fin, prefijo, out) {
   return out
 }
 /** Expresión de `const X = …` (hasta `;` o fin de sentencia de primer nivel). */
-function declaracion(id) {
+function declaracionPos(id) {
   const m = new RegExp(`\\b(?:const|let|var)\\s+${esc(id)}\\b[^=\\n]*=\\s*`).exec(cfgMask)
   if (!m) return null
   const ini = m.index + m[0].length
@@ -244,7 +278,11 @@ function declaracion(id) {
       if (!'?:|&+(,='.includes(antes) && !'?:|&+.'.includes(despues)) break
     }
   }
-  return cfg.slice(ini, i)
+  return { ini, fin: i }
+}
+function declaracion(id) {
+  const d = declaracionPos(id)
+  return d ? cfg.slice(d.ini, d.fin) : null
 }
 /** La expresión más las constantes que usa (dos niveles), todo lo que alimenta la clave. */
 function resuelve(expr, nivel = 2) {
@@ -257,10 +295,52 @@ function resuelve(expr, nivel = 2) {
   return todo
 }
 
+/** N2/N3: la expresión de una clave vigilada sólo puede ser literales, constantes resueltas y
+ *  coercionadores; todo `process.env` tiene que quedar DENTRO de los paréntesis de un coercionador. */
+function validaExpr(total, e) {
+  const { limpio, cadenas } = tokeniza(total)
+  const m = enmascara(limpio, cadenas)
+  const donde = `${nombreCfg}:${lineaDe(cfg, e.pos)}  \`${e.ruta}\``
+  if (cadenas.some(c => c.texto.startsWith('`') && c.texto.includes('${'))) {
+    fallos.push(`${donde} usa una plantilla con interpolación: tiene que ser un literal, una constante resuelta o un coercionador.`)
+  }
+  const rangos = []
+  for (const k of m.matchAll(new RegExp(`\\b(?:${COERC.map(esc).join('|')})\\s*\\(`, 'g'))) {
+    let prof = 0, i = k.index + k[0].length - 1
+    for (; i < m.length; i++) { if (m[i] === '(') prof++; else if (m[i] === ')' && --prof === 0) break }
+    rangos.push([k.index + k[0].length, i])
+  }
+  for (const k of m.matchAll(/\bprocess\s*\.\s*env\b|\bimport\s*\.\s*meta\s*\.\s*env\b/g)) {
+    if (!rangos.some(([a, b]) => k.index >= a && k.index < b)) {
+      fallos.push(`${donde} lee \`process.env\` SIN COERCIONAR. Aunque el defecto sea relativo, la variable puesta en el despliegue puede traer una URL absoluta y nadie puede verificarlo. Pásala por un coercionador (${COERC.join(', ')}).`)
+    }
+  }
+  for (const k of m.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)) {
+    const id = k[0]
+    const sig = m.slice(k.index + id.length).trimStart()[0]
+    if (['true', 'false', 'null', 'undefined', 'process', 'import'].includes(id)) continue
+    if (COERC.includes(id) && sig === '(') continue
+    if (sig !== '(' && declaracion(id) !== null) continue
+    fallos.push(`${donde} usa «${id}», que no es un literal, una constante resuelta ni un coercionador (${COERC.join(', ')}): el portón no puede ver de dónde sale el valor.`)
+    break
+  }
+}
 const claveRe = k => new RegExp(`^${esc(k)}$`)
 const publicas = []
-for (const m of cfgMask.matchAll(/\bpublic\s*:\s*\{/g)) {
-  const abre = m.index + m[0].length - 1
+for (const m of cfgMask.matchAll(/\bpublic\s*(?::\s*|(?=[,}]))/g)) {
+  const resto = cfgMask.slice(m.index + m[0].length)
+  let abre = -1
+  if (m[0].includes(':') && resto.startsWith('{')) abre = m.index + m[0].length
+  else {
+    // `public: base` / `{ public }`: se resuelve la constante, y si no es un literal, se falla.
+    const id = m[0].includes(':') ? resto.match(/^([A-Za-z_$][\w$]*)\s*(?=[,}\n])/)?.[1] : 'public'
+    const d = id && declaracionPos(id)
+    if (d && cfgMask[d.ini] === '{') abre = d.ini
+  }
+  if (abre < 0) {
+    fallos.push(`${nombreCfg}:${lineaDe(cfg, m.index)}  \`public\` no es un objeto literal ni una constante que lo sea: el portón no puede ver sus claves. Escríbelo como literal.`)
+    continue
+  }
   entradas(abre + 1, cierre(cfgMask, abre), '', publicas)
 }
 const aEnv = ruta => `NUXT_PUBLIC_${ruta.split('.').map(p => p.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()).join('_')}`
@@ -276,10 +356,8 @@ for (const e of publicas) {
   if (CLAVES.includes(e.clave)) hayClaveBase = true
   if (!porNombre && !abs) continue
   vigiladas.set(e.ruta, e)
-  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta)
-  if (/\bprocess\.env\b|\bimport\.meta\.env\b/.test(total) && !new RegExp(`\\b(?:${COERC.map(esc).join('|')})\\s*\\(`).test(total)) {
-    fallos.push(`${nombreCfg}:${lineaDe(cfg, e.pos)}  \`${e.ruta}\` sale de \`process.env\` SIN COERCIONAR. Aunque el defecto sea relativo, la variable puesta en el despliegue puede traer una URL absoluta y nadie puede verificarlo. Pásala por un coercionador (${COERC.join(', ')}) o usa un literal.`)
-  }
+  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta, total)
+  validaExpr(total, e)
 }
 if (!hayClaveBase) {
   // Sin clave de base hay DOS casos: (a) la app no tiene backend propio ⇒ nada que revisar;
@@ -316,7 +394,7 @@ function recorre(dir) {
     if (!EXT.has(ext) || /\.(?:spec|test)\.[a-z]+$/.test(nombre)) continue
     const crudo = readFileSync(ruta, 'utf8')
     const { cadenas } = tokeniza(crudo, ext === '.vue')
-    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index))
+    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', crudo)
   }
 }
 if (existsSync(join(RAIZ, 'app'))) recorre(join(RAIZ, 'app'))
@@ -355,6 +433,9 @@ function archivosDespliegue() {
   }
   let f = lista.filter(p => PATRONES.some(r => r.test(p)))
   if (Array.isArray(usuario.deployFiles) && usuario.deployFiles.length) {
+    for (const x of usuario.deployFiles) {
+      if (!f.some(p => p === x || p.startsWith(x))) fallos.push(`.same-origin.json  \`deployFiles\` «${x}» no coincide con ningún archivo de despliegue — bórrala o corrígela.`)
+    }
     f = f.filter(p => usuario.deployFiles.some(x => p === x || p.startsWith(x)))
   }
   return [...new Set(f)]
@@ -376,6 +457,7 @@ function clasifica(token) {
   if (/\$\{?[A-Za-z_]/.test(v)) return { tipo: 'var', defecto: null }
   return { tipo: 'lit', valor: v }
 }
+const SSO_ENV = new Set([...SSO_CLAVES].map(aEnv))
 const porEnv = new Map([...vigiladas.values()].map(e => [aEnv(e.ruta), e]))
 for (const rel of archivosDespliegue()) {
   const abs = join(REPO, rel)
@@ -386,18 +468,21 @@ for (const rel of archivosDespliegue()) {
     const re = /\bNUXT_PUBLIC_([A-Z0-9_]+)\s*[=:]\s*/g
     let m
     while ((m = re.exec(linea))) {
-      const e = porEnv.get(`NUXT_PUBLIC_${m[1]}`)
+      const envName = `NUXT_PUBLIC_${m[1]}`
+      const e = porEnv.get(envName)
       const [token, resto] = valorToken(linea.slice(m.index + m[0].length))
       re.lastIndex = linea.length - resto.length
-      if (!e) continue
+      if (SSO_ENV.has(envName)) continue
       const donde = `${rel}:${i + 1}`
-      const c = clasifica(token)
-      if (c.tipo === 'lit') {
-        if (absoluta(c.valor) && !esUrlSso(c.valor)) {
-          fallos.push(`${donde}  \`${e.ruta}\` (NUXT_PUBLIC_${m[1]}) se despliega con la URL ABSOLUTA «${c.valor}». El navegador saldría del origen (RFC 0013).`)
-        }
+      // Una URL absoluta VISIBLE (esquema o `//` al inicio, o `://` tras una variable) falla en
+      // cualquier `NUXT_PUBLIC_*`, se llame como se llame la clave y venga o no de una variable.
+      if (/^['"]?(?:(?:https?|wss?|pmtiles):)?\/\/\S/i.test(token) || token.includes('://')) {
+        fallos.push(`${donde}  ${envName} se despliega con una URL ABSOLUTA visible («${token.slice(0, 60)}»). El navegador saldría del origen (RFC 0013); \`externalKeys\` no exime un valor absoluto.`)
         continue
       }
+      if (!e) continue
+      const c = clasifica(token)
+      if (c.tipo === 'lit') continue
       if (c.defecto !== null && absoluta(c.defecto)) {
         fallos.push(`${donde}  \`${e.ruta}\` (NUXT_PUBLIC_${m[1]}) tiene por defecto visible la URL ABSOLUTA «${c.defecto}» (RFC 0013).`)
       } else if (c.defecto !== null && relativa(c.defecto)) {
@@ -411,13 +496,18 @@ for (const rel of archivosDespliegue()) {
   })
 }
 
-for (const e of ALLOW.filter(x => !x.usada)) fallos.push(`.same-origin.json  la excepción «${e.file}» / «${e.match}» ya no coincide con nada — bórrala.`)
-for (const [k, e] of EXTERNAS) if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no se fija desde una variable en el despliegue — bórrala.`)
+termina()
 
-if (fallos.length) {
-  console.error('\n✖ same-origin (RFC 0013): el navegador debe hablar SÓLO con su propio backend.\n')
-  for (const f of fallos) console.error(`  ${f}`)
-  console.error('\n  Contexto: RFC 0013 y la sección «Same-origin» del README del registry.\n')
-  process.exit(1)
+function termina() {
+  for (const e of ALLOW.filter(x => !x.usada)) fallos.push(`.same-origin.json  la excepción «${e.file}» / «${e.match}» ya no coincide con nada — bórrala.`)
+  for (const [k, e] of EXTERNAS) if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no se fija desde una variable en el despliegue — bórrala.`)
+
+  if (fallos.length) {
+    console.error('\n✖ same-origin (RFC 0013): el navegador debe hablar SÓLO con su propio backend.\n')
+    for (const f of fallos) console.error(`  ${f}`)
+    console.error('\n  Contexto: RFC 0013 y la sección «Same-origin» del README del registry.\n')
+    process.exit(1)
+  }
+  console.log('✔ same-origin: el navegador habla con su propio BFF')
+  process.exit(0)
 }
-console.log('✔ same-origin: el navegador habla con su propio BFF')
