@@ -199,7 +199,7 @@ puede ver un valor, falla y pide una excepción revisada.
    con `process.env`/`import.meta.env` que no pase por un coercionador (`resolveClientApiBase`,
    `deriveApiBase`, o los de `coercers`).
 2. `app/`: falla todo literal `http(s)://`, `ws(s)://` o `//host` fuera de comentarios. Se excluyen
-   `*.spec.*`/`*.test.*`, el código generado (`app/lib/api/generated/`), `www.w3.org` y la
+   `*.spec.*`/`*.test.*`, la **navegación** (ver abajo), el código generado (`app/lib/api/generated/`), `www.w3.org` y la
    superficie de SSO (RFC 0002: host conocido + prefijo de ruta, por URL parseada).
 3. El despliegue: el valor de `NUXT_PUBLIC_<CLAVE>` en `docker-compose*.yml`,
    `.github/workflows/*.yml`, `Dockerfile*` y `.env.production` (de `.env.example` sólo cuentan los
@@ -223,6 +223,8 @@ va en el PR de la app y lo ve su CODEOWNERS.
 
 - `allow`: una entrada por URL; `match` es una URL absoluta con host y se compara por host + prefijo de ruta (en el límite de un segmento), no por texto.
 - `${X:-/ruta}` **confía en el defecto visible**: el portón no ve el valor que el entorno ponga en `X`. Una URL absoluta visible (esquema o `//` al inicio, o `://` tras una variable) falla siempre, sea cual sea la clave y haya o no `externalKeys`.
+- **Navegación vs llamadas** (decisión de German, 2026-12-13: «los enlaces de navegación no cuentan, sólo las llamadas»). En la plantilla de un `.vue` no se marcan el `href` estático de `<a>` ni el `href`/`to` estático de `NuxtLink`/`RouterLink` (tampoco `:href="'https://…'"` con un literal simple). Siguen marcados `src`, `action` y `srcset` (scripts, iframes, formularios, imágenes), un `:href` calculado que contenga una URL, y todo literal absoluto dentro de `<script>` o de un `.ts` (llamadas, constantes, `baseURL`).
+- `linkFiles` (`{ "file", "reason" }`): para un `.ts` que es una **lista de enlaces** (p. ej. referencias bibliográficas). Sus URLs se aceptan como datos, pero si el archivo usa `$fetch`, `fetch`, `useFetch`, `useLazyFetch`, `useAsyncData`, `WebSocket`, `EventSource`, `axios`, `ofetch`, `sendBeacon` o `XMLHttpRequest`, el archivo falla entero. Una entrada que ya no exime nada (el archivo no existe o ya no tiene URLs) falla.
 - `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
 - `deployFiles` (monorepo): limita los archivos de despliegue revisados a los de esa app.
 - Toda excepción que ya no se use **falla**, para que las listas no se pudran.

@@ -39,9 +39,13 @@
  *     "coercers":     ["miCoercionador"],        // se suman a los coercionadores cerrados
  *     "deployFiles":  ["docker-compose.deploy.yml", ".github/workflows/ci-cd.yml"], // monorepo
  *     "externalKeys": [{ "key": "webSocketUrl", "reason": "…≥15 caracteres…" }],
+ *     "linkFiles":    [{ "file": "app/utils/referencias.ts", "reason": "…" }], // listas de enlaces (datos)
  *     "allow":        [{ "file": "app/x.ts", "match": "https://host.example/ruta", "reason": "…" }]
  *   }
  *   · `allow`: una entrada por URL; `match` debe ser una URL absoluta con host y estar en la línea.
+ *   · Navegación (decisión 2026-12-13): en un .vue, `href` de <a> y `href`/`to` de NuxtLink/RouterLink con
+ *     un literal estático no se marcan; `src`, `action`, `:href` calculado y todo <script> sí.
+ *   · `linkFiles`: archivos .ts que son LISTAS de enlaces (datos); sin llamadas de red en ellos.
  *   · `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
  *   · Toda excepción que ya no se use FALLA, para que las listas no se pudran.
  */
@@ -176,6 +180,34 @@ function permitida(rel, url) {
   if (e) e.usada = true
   return Boolean(e)
 }
+const LINKFILES = []
+for (const [i, e] of (usuario.linkFiles ?? []).entries()) {
+  if (!e || typeof e.file !== 'string' || !e.file || !motivoOk(e.reason)) {
+    fallos.push(`.same-origin.json  linkFiles[${i}] inválida: pide \`file\` y un \`reason\` de verdad (≥ 15 caracteres).`)
+    continue
+  }
+  LINKFILES.push({ ...e, usada: false })
+}
+// Un archivo de «datos de enlaces» (p. ej. referencias) puede llevar URLs absolutas SÓLO como datos:
+// si aparece cualquier llamada de red, el archivo falla entero.
+const RE_LLAMADAS = /(?<![\w$])(?:\$fetch|fetch|useFetch|useLazyFetch|useAsyncData|WebSocket|EventSource|axios|ofetch|sendBeacon|XMLHttpRequest)(?![\w$])/
+const ETIQUETAS_ENLACE = new Set(['nuxtlink', 'routerlink', 'nuxt-link', 'router-link'])
+/** Navegación, no llamada (decisión 2026-12-13): `href` de <a> y `href`/`to` de NuxtLink/RouterLink
+ *  con un literal ESTÁTICO (o `:href="'…'"` con un literal simple). Sigue marcado todo lo demás:
+ *  `src`, `action`, `srcset`, `:href` calculado, y cualquier cosa dentro de <script>. */
+function esNavegacion(crudo, c, rangosFuera) {
+  if (rangosFuera.some(([a, b]) => c.ini >= a && c.ini < b)) return false
+  const m = crudo.slice(Math.max(0, c.ini - 40), c.ini).match(/\s((?:v-bind)?:)?(href|to)\s*=\s*$/)
+  if (!m) return false
+  const ini = crudo.lastIndexOf('<', c.ini)
+  const tag = (crudo.slice(ini + 1).match(/^([A-Za-z][\w-]*)/) ?? [])[1]?.toLowerCase()
+  if (!tag) return false
+  const okTag = (tag === 'a' && m[2] === 'href') || ETIQUETAS_ENLACE.has(tag)
+  if (!okTag) return false
+  if (!m[1]) return true
+  const valor = c.texto.slice(1, -1)
+  return /^\s*(['"`])[^'"`$\\]*\1\s*$/.test(valor)
+}
 const EXTERNAS = new Map()
 for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
   if (!e || typeof e.key !== 'string' || !motivoOk(e.reason)) {
@@ -187,11 +219,11 @@ for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
 
 /** Reporta cada URL absoluta de un conjunto de cadenas, salvo SSO / no-red / excepción revisada.
  *  `linea(c, m)` da el número de línea del hallazgo. */
-function revisaUrls(rel, cadenas, linea, clave = '', texto = '') {
+function revisaUrls(rel, cadenas, linea, clave = '', texto = '', exime = null) {
   for (const c of cadenas) {
     for (const m of c.texto.matchAll(URL_ABS)) {
       const url = m[0].replace(/[.,;]+$/, '')
-      if (esUrlSso(url) || noEsRed(url) || permitida(rel, url)) continue
+      if (esUrlSso(url) || noEsRed(url) || exime?.(c) || permitida(rel, url)) continue
       fallos.push(`${rel}:${linea(c, m)}  ${clave ? `\`${clave}\`: ` : ''}URL absoluta «${url}» — el navegador saldría de su origen y se saltaría su propio BFF (RFC 0013). Si es legítima, decláralo en \`allow\` de .same-origin.json.`)
     }
     // Esquema + host armados por concatenación: la cadena termina en `://` o `//`.
@@ -393,8 +425,20 @@ function recorre(dir) {
     const ext = ruta.slice(ruta.lastIndexOf('.'))
     if (!EXT.has(ext) || /\.(?:spec|test)\.[a-z]+$/.test(nombre)) continue
     const crudo = readFileSync(ruta, 'utf8')
-    const { cadenas } = tokeniza(crudo, ext === '.vue')
-    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', crudo)
+    const esVue = ext === '.vue'
+    const { limpio, cadenas } = tokeniza(crudo, esVue)
+    const lf = LINKFILES.find(x => x.file === rel)
+    let exime = null
+    if (lf) {
+      const llamada = enmascara(limpio, cadenas).match(RE_LLAMADAS)
+      if (llamada) lf.usada = true
+      if (llamada) fallos.push(`${rel}:${lineaDe(crudo, enmascara(limpio, cadenas).indexOf(llamada[0]))}  está en \`linkFiles\` pero usa «${llamada[0]}»: un archivo de datos de enlaces no puede llamar a la red, y sus URLs se marcan como cualquier otra.`)
+      else exime = () => { lf.usada = true; return true }
+    } else if (esVue) {
+      const fuera = [...crudo.matchAll(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/g)].map(r => [r.index, r.index + r[0].length])
+      exime = c => esNavegacion(crudo, c, fuera)
+    }
+    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', crudo, exime)
   }
 }
 if (existsSync(join(RAIZ, 'app'))) recorre(join(RAIZ, 'app'))
@@ -500,6 +544,7 @@ termina()
 
 function termina() {
   for (const e of ALLOW.filter(x => !x.usada)) fallos.push(`.same-origin.json  la excepción «${e.file}» / «${e.match}» ya no coincide con nada — bórrala.`)
+  for (const e of LINKFILES.filter(x => !x.usada)) fallos.push(`.same-origin.json  \`linkFiles\` «${e.file}» no existe o ya no se revisa — bórrala.`)
   for (const [k, e] of EXTERNAS) if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no se fija desde una variable en el despliegue — bórrala.`)
 
   if (fallos.length) {

@@ -204,7 +204,7 @@ test('N9 modo --solo-codigo (el CI del registry lo corre sobre registry/app/)', 
   assert.equal(correr(l, '--solo-codigo=app').code, 0)
 })
 test('N10 `//` en la plantilla de un .vue no es un comentario; en <script> sí', () => {
-  falla(app('n10-plantilla', pub("apiBase: '/ok'"), { 'app/a.vue': "<template>\n  <p>Visita // y luego</p>\n  <a href=\"https://otro.example/x\">x</a>\n</template>\n" }), /a\.vue:3/)
+  falla(app('n10-plantilla', pub("apiBase: '/ok'"), { 'app/a.vue': "<template>\n  <p>Visita // y luego</p>\n  <img src=\"https://otro.example/x.png\">\n</template>\n" }), /a\.vue:3/)
   pasa(app('n10-script', pub("apiBase: '/ok'"), { 'app/a.vue': "<script setup>\n// https://otro.example/x\n</script>\n<template><p>hola</p></template>\n" }))
 })
 test('N11 `allow` compara host + prefijo de ruta, no texto', () => {
@@ -216,4 +216,33 @@ test('N11 `allow` compara host + prefijo de ruta, no texto', () => {
 })
 test('N12 lee .tsx/.mts/.cjs', () => {
   for (const ext of ['tsx', 'mts', 'cjs']) falla(app(`n12-${ext}`, pub("apiBase: '/ok'"), { [`app/a.${ext}`]: "fetch('https://otro.example/x')\n" }))
+})
+
+// ── Navegación vs llamadas (decisión de German, 2026-12-13) ──────────────────────────────
+const vue = tpl => ({ 'app/a.vue': `<template>\n${tpl}\n</template>\n` })
+test('navegación: <a href> y NuxtLink/RouterLink con literal estático pasan', () => {
+  pasa(app('nav-a', pub("apiBase: '/ok'"), vue('  <a href="https://otro.example/doc">doc</a>')))
+  pasa(app('nav-link', pub("apiBase: '/ok'"), vue('  <NuxtLink to="https://otro.example/x">x</NuxtLink>\n  <RouterLink href="https://otro.example/y">y</RouterLink>')))
+  pasa(app('nav-bound', pub("apiBase: '/ok'"), vue('  <a :href="\'https://otro.example/doc\'">doc</a>')))
+})
+test('navegación: :href calculado con URL, src, action y srcset siguen marcados', () => {
+  falla(app('nav-calc', pub("apiBase: '/ok'"), vue('  <a :href="ok ? \'https://otro.example/a\' : \'/b\'">x</a>')), /otro\.example/)
+  falla(app('nav-calc2', pub("apiBase: '/ok'"), vue('  <a :href="base + \'https://otro.example/a\'">x</a>')))
+  falla(app('nav-iframe', pub("apiBase: '/ok'"), vue('  <iframe src="https://otro.example/x"></iframe>')), /otro\.example/)
+  falla(app('nav-form', pub("apiBase: '/ok'"), vue('  <form action="https://otro.example/x"></form>')))
+  falla(app('nav-img', pub("apiBase: '/ok'"), vue('  <img src="https://otro.example/x.png">')))
+  falla(app('nav-script-src', pub("apiBase: '/ok'"), vue('  <script src="https://otro.example/x.js"></script>')))
+  falla(app('nav-div-href', pub("apiBase: '/ok'"), vue('  <div href="https://otro.example/x"></div>')))
+})
+test('navegación: dentro de <script> de un .vue, todo literal absoluto se marca', () => {
+  falla(app('nav-script', pub("apiBase: '/ok'"), { 'app/a.vue': "<script setup>\nconst u = 'https://otro.example/x'\n</script>\n<template><a href=\"https://otro.example/doc\">d</a></template>\n" }), /a\.vue:2/)
+})
+test('linkFiles: datos de enlaces pasan; con fetch dentro falla; huérfana falla', () => {
+  const lf = { linkFiles: [{ file: 'app/utils/refs.ts', reason: 'lista de referencias bibliográficas, sólo datos' }] }
+  pasa(app('lf-ok', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const REFS = [{ url: 'https://doi.example/1' }, { url: 'https://doi.example/2' }]\n", '.same-origin.json': lf }))
+  falla(app('lf-fetch', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const REFS = [{ url: 'https://doi.example/1' }]\nexport const f = () => $fetch(REFS[0].url)\n", '.same-origin.json': lf }), /linkFiles|\$fetch/)
+  falla(app('lf-ws', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\nnew WebSocket('/x')\n", '.same-origin.json': lf }), /WebSocket/)
+  falla(app('lf-huerfana', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': 'export const REFS = []\n', '.same-origin.json': lf }), /linkFiles/)
+  falla(app('lf-sin-motivo', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n", '.same-origin.json': { linkFiles: [{ file: 'app/utils/refs.ts', reason: 'x' }] } }), /inválida/)
+  falla(app('lf-no-listado', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n" }))
 })
