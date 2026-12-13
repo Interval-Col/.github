@@ -15,6 +15,11 @@
 //   • El aviso «no escribas nombres» no se puede quitar ni cerrar.
 //   • El contacto de una queja viaja DENTRO del mismo reporte (nunca en una llamada aparte) y se borra
 //     del estado del componente apenas se envía.
+//   • Solo ofrece los tipos que Organización acepta en este ambiente (`tiposHabilitados`); sin esa
+//     lista, los de la v1. La queja deja de ofrecerse cuando el vocabulario nuevo está activo o la app
+//     ya ofrece «Registrar una PQR» (`hayPqr`): lo de fuera del laboratorio es una PQR (plan PQR, 1.2).
+//   • Con el vocabulario nuevo, el «sí» de la pregunta de seguridad PROPONE el evento de seguridad del
+//     paciente (D3); quien reporta puede cambiarlo, y un tipo elegido a mano se respeta.
 //
 // Colores y tipografía: solo el contrato de tokens (tokens.css). Spec: ./README.md
 import { computed, reactive, ref, watch } from 'vue'
@@ -23,7 +28,7 @@ import { cn } from '@/lib/utils'
 import { crearEventosApi, ErrorEventosApi } from '@/lib/eventosApi'
 import type { EventosApi, FetchLike } from '@/lib/eventosApi'
 import {
-  ERRORES, LLEGO_A_ALGUIEN, SEDES, TEXTOS, TIPOS_EVENTO,
+  ERRORES, LLEGO_A_ALGUIEN, SEDES, TEXTOS, TIPO_SEGURIDAD, tiposOfrecidos,
 } from './types'
 import type {
   ErrorDeEventos, EventoReportado, LlegoAAlguien, MedioContacto,
@@ -51,8 +56,15 @@ const props = withDefaults(defineProps<{
   fetcher?: FetchLike
   /** Para pruebas: reemplaza el cliente completo. */
   api?: EventosApi
+  /** Los tipos que Organización acepta en este ambiente (`GET {apiBase}/eventos/tipos` → `tipos`).
+   *  Sin lista, el formulario ofrece los de la v1. */
+  tiposHabilitados?: TipoEvento[] | null
+  /** La app ofrece «Registrar una PQR»: la queja ya no se ofrece como evento. */
+  hayPqr?: boolean
   class?: string
 }>(), {
+  tiposHabilitados: null,
+  hayPqr: false,
   ordenSugerida: null,
   sedeInicial: null,
   avisoQueja: TEXTOS.quejaAvisoDefecto,
@@ -93,6 +105,11 @@ const exito = ref<{ id: string, consecutivo: string, pendiente: boolean } | null
 const intentado = ref(false)
 
 const esQueja = computed(() => f.tipo === 'queja')
+const ofrecidos = computed(() => tiposOfrecidos(props.tiposHabilitados, props.hayPqr))
+/** D3: el tipo que el «sí» propone, solo si se ofrece en este ambiente. */
+const propuesto = computed<TipoEvento | null>(() => ofrecidos.value.some(t => t.id === TIPO_SEGURIDAD) ? TIPO_SEGURIDAD : null)
+const tipoElegido = ref(false) // la persona eligió el tipo a mano: la propuesta ya no lo mueve
+const avisoD3 = ref<'propone' | 'reinicio' | null>(null)
 const ordenLimpia = computed(() => (props.ordenSugerida ?? '').trim())
 const hayOrden = computed(() => ordenLimpia.value !== '' && SOLO_DIGITOS.test(ordenLimpia.value))
 // El tope de las fechas es «ahora», y «ahora» cambia: se recalcula al enviar y al enfocar una fecha,
@@ -109,6 +126,24 @@ const refrescarMaximo = () => { maximo.value = ahoraLocal() }
 watch(() => props.ordenSugerida, () => { f.confirmaOrden = false })
 
 watch(() => f.tipo, () => { fallo.value = null })
+
+// Un tipo que dejó de ofrecerse (llegó otra lista) no se queda seleccionado.
+watch(ofrecidos, (lista) => { if (f.tipo && !lista.some(t => t.id === f.tipo)) f.tipo = '' })
+
+function elegirTipo(ev: Event) {
+  const valor = (ev.target as HTMLSelectElement).value as TipoEvento | ''
+  f.tipo = valor
+  tipoElegido.value = valor !== ''
+  avisoD3.value = null
+  if (propuesto.value && valor === propuesto.value) f.seguridad = 'si' // el tipo y la respuesta no se contradicen
+}
+
+watch(() => f.seguridad, (r) => {
+  const p = propuesto.value
+  if (!p) return
+  if (r === 'si' && !tipoElegido.value) { f.tipo = p; avisoD3.value = 'propone' }
+  else if (r === 'no' && f.tipo === p) { f.tipo = ''; tipoElegido.value = false; avisoD3.value = 'reinicio' }
+})
 
 // El servidor nombra los campos como en su cuerpo; el formulario los llama distinto.
 const CAMPO_CLIENTE: Record<string, string> = {
@@ -247,11 +282,12 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
           <label for="pg-ev-tipo" class="font-medium">{{ TEXTOS.tipo }}</label>
-          <select id="pg-ev-tipo" v-model="f.tipo" :class="campo" :aria-invalid="!!ver('tipo')" :aria-describedby="descrito('tipo', 'pg-ev-tipo-ayuda')" data-pg-campo="tipo">
+          <select id="pg-ev-tipo" :value="f.tipo" :class="campo" :aria-invalid="!!ver('tipo')" :aria-describedby="descrito('tipo', 'pg-ev-tipo-ayuda')" data-pg-campo="tipo" @change="elegirTipo">
             <option value="">{{ TEXTOS.tipoElige }}</option>
-            <option v-for="t in TIPOS_EVENTO" :key="t.id" :value="t.id">{{ t.label }}</option>
+            <option v-for="t in ofrecidos" :key="t.id" :value="t.id">{{ t.label }}</option>
           </select>
           <p id="pg-ev-tipo-ayuda" class="text-xs text-muted-foreground">{{ TEXTOS.tipoAyuda }}</p>
+          <p v-if="avisoD3" role="status" class="text-xs" data-pg-evento-d3>{{ avisoD3 === 'propone' ? TEXTOS.tipoPropuesto : TEXTOS.tipoReiniciado }}</p>
           <p v-if="ver('tipo')" id="pg-ev-err-tipo" class="text-xs text-status-error">{{ ver('tipo') }}</p>
         </div>
 
