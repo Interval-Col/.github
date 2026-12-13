@@ -31,8 +31,8 @@ trae su árbol completo (eventos, PQR, `lib/eventosApi.ts`, `lib/pqrApi.ts`, `ui
 | `app` | `string` | sí | nombre de la app, tal como se lee |
 | `pantalla` | `string` | sí | la pantalla actual, como identificador |
 | `marca` | `'lch' \| 'biuman'` | sí | la marca de la app; nunca la elige la persona |
-| `eventos` | `boolean` | no (apagado) | «Reportar un evento» disponible: el interruptor de la app encendido y Organización configurada (`GET <apiBase>/eventos/disponible` → `200`) |
-| `pqr` | `boolean` | no (apagado) | «Registrar una PQR» disponible: el interruptor de la app encendido (`GET <apiBase>/pqr/disponible` → `200`) |
+| `eventos` | `boolean` | no (apagado) | «Reportar un evento» disponible: el interruptor de la app encendido y Organización configurada (`GET <apiBase>/eventos/disponible` responde `200` con `{ "disponible": true }`) |
+| `pqr` | `boolean` | no (apagado) | «Registrar una PQR» disponible: el interruptor de la app encendido (`GET <apiBase>/pqr/disponible` responde `200` con `{ "disponible": true }`) |
 | `procesos` | `{ codigo, nombre }[]` | no | el mapa de procesos. Un evento lo necesita: **sin procesos, «Reportar un evento» no aparece** |
 | `tiposEvento` | `TipoEvento[] \| null` | no | los tipos de evento que Organización acepta en este ambiente (`GET <apiBase>/eventos/tipos` → `tipos`). Sin lista, los de la v1 |
 | `sedeInicial` | `Sede \| null` | no | la sede de la sesión |

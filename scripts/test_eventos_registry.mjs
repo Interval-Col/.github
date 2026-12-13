@@ -284,6 +284,19 @@ test('RegistrarPqr: con datos o con el resultado en pantalla, un clic fuera o Es
   assert.match(formPqr, /resultado\.value !== null \|\| formularioSucio/)
 })
 
+test('PQR: una sede que llega tarde no ensucia un formulario intacto', () => {
+  assert.match(formPqr, /watch\(\(\) => props\.sedeInicial, \(nueva, vieja\) => \{\n\s+if \(!formularioSucio\(f, vieja \?\? null\)\) f\.sede = nueva \?\? ''/)
+  // lo mismo, con la función pura: limpio con la sede nueva, sucio si la persona eligió otra
+  assert.equal(P.formularioSucio({ ...P.formularioVacio(null), sede: 'oviedo' }, 'oviedo'), false)
+  assert.equal(P.formularioSucio({ ...P.formularioVacio('oviedo'), sede: 'sabaneta' }, 'oviedo'), true)
+})
+
+test('PQR: «Ir a reportar un evento» con algo escrito pregunta antes de borrar', () => {
+  assert.match(formPqr, /if \(formularioSucio\(f, props\.sedeInicial\) && !confirmarEvento\.value\) \{\n\s+confirmarEvento\.value = true\n\s+return/)
+  assert.match(plantillaPqr, /data-pg-pqr-ir-evento @click="irAEvento"/)
+  assert.match(plantillaPqr, /data-pg-pqr-confirmar-evento/)
+})
+
 test('los botones nunca quedan vacíos en modo ícono (hay ícono por omisión)', () => {
   assert.match(texto[join(CARPETA_PQR, 'RegistrarPqr.vue')], /<slot name="icono"><MessagesSquare/)
   assert.match(texto[join(CARPETA, 'ReportarEvento.vue')], /<slot name="icono"><MessageSquareWarning/)

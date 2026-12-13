@@ -90,6 +90,23 @@ const haySugerencia = computed(() => conOrden.value && SOLO_DIGITOS.test(ordenSu
 const ocupado = computed(() => resultado.value !== null || formularioSucio(f, props.sedeInicial))
 watch(ocupado, v => emit('ocupado', v), { immediate: true })
 
+// La sede de la sesión puede llegar después de abrir el panel: si nadie tocó el formulario, la sede
+// sigue a la nueva (y el formulario sigue limpio); si ya lo tocaron, lo escrito no se pisa.
+watch(() => props.sedeInicial, (nueva, vieja) => {
+  if (!formularioSucio(f, vieja ?? null)) f.sede = nueva ?? ''
+})
+
+// «Ir a reportar un evento» cierra la PQR. Con algo escrito, primero se pregunta: no se descarta en silencio.
+const confirmarEvento = ref(false)
+function irAEvento() {
+  if (formularioSucio(f, props.sedeInicial) && !confirmarEvento.value) {
+    confirmarEvento.value = true
+    return
+  }
+  confirmarEvento.value = false
+  emit('ir-a-evento')
+}
+
 // La orden solo lleva dígitos: lo demás se quita mientras se escribe. El formato (y el largo) lo valida
 // el servidor y nunca se escribe aquí: este repositorio es público.
 watch(() => f.orden, (v) => { const d = v.replace(/\D/g, ''); if (d !== v) f.orden = d })
@@ -172,10 +189,17 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
     <form v-else class="space-y-3" autocomplete="off" novalidate data-pg-pqr-form @submit.prevent="enviar">
       <p class="rounded-md border border-status-info bg-status-info-bg px-3 py-2" data-pg-pqr-aviso-evento>
         {{ TEXTOS_PQR.avisoEvento }}
-        <Button v-if="puedeIrAEvento" type="button" variant="link" size="sm" class="h-auto p-0" data-pg-pqr-ir-evento @click="emit('ir-a-evento')">
+        <Button v-if="puedeIrAEvento" type="button" variant="link" size="sm" class="h-auto p-0" data-pg-pqr-ir-evento @click="irAEvento">
           {{ TEXTOS_PQR.irAEvento }}
         </Button>
       </p>
+      <div v-if="confirmarEvento" role="alert" class="space-y-2 rounded-md border border-status-warning bg-status-warning-bg px-3 py-2" data-pg-pqr-confirmar-evento>
+        <p>{{ TEXTOS_PQR.irAEventoConfirma }}</p>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" data-pg-pqr-seguir @click="confirmarEvento = false">{{ TEXTOS_PQR.irAEventoSeguir }}</Button>
+          <Button type="button" size="sm" data-pg-pqr-descartar @click="irAEvento">{{ TEXTOS_PQR.irAEventoDescartar }}</Button>
+        </div>
+      </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
