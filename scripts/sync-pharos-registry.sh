@@ -338,6 +338,11 @@ COMPANIONS=(
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/ReportarEvento.vue"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/EventoFormulario.vue"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/index.ts"
+  # El barrel de eventos exporta también el panel del proceso: sin él (y su badge), el index apuntaría a
+  # un archivo que no llegó.
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/EventosDeMiProceso.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/badge/Badge.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/badge/index.ts"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/RegistrarPqr.vue"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/types.ts"
   "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/index.ts"
