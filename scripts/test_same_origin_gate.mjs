@@ -1,4 +1,4 @@
-// Pruebas del portón same-origin (RFC 0013) con apps de juguete armadas en un directorio temporal.
+// Pruebas del portón same-origin (RFC 0013) con apps de juguete en un directorio temporal.
 // Datos sintéticos únicamente. Corre con:  node --test scripts/test_same_origin_gate.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -12,142 +12,142 @@ const GATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'brands', 'phar
 const raiz = mkdtempSync(join(tmpdir(), 'same-origin-'))
 after(() => rmSync(raiz, { recursive: true, force: true }))
 
-/** Arma una app: `nuxt` es el cuerpo del nuxt.config, `archivos` = { 'app/x.ts': texto }. */
-function app(nombre, nuxt, archivos = {}, extra = {}) {
+/** Arma una app. `nuxt` = cuerpo del nuxt.config; `archivos` = { 'ruta': texto } (app/, compose, workflows…). */
+function app(nombre, nuxt, archivos = {}) {
   const dir = join(raiz, nombre)
   mkdirSync(join(dir, 'app'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), nuxt)
-  for (const [ruta, txt] of Object.entries({ ...archivos, ...extra })) {
+  for (const [ruta, txt] of Object.entries(archivos)) {
     mkdirSync(dirname(join(dir, ruta)), { recursive: true })
-    writeFileSync(join(dir, ruta), txt)
+    writeFileSync(join(dir, ruta), typeof txt === 'string' ? txt : JSON.stringify(txt))
   }
   return dir
 }
+// `--repo-root` explícito: las pruebas no dependen de los ancestros del directorio temporal.
 const correr = (dir, ...args) => {
-  const r = spawnSync(process.execPath, [GATE, ...args], { cwd: dir, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [GATE, `--repo-root=${dir}`, ...args], { cwd: dir, encoding: 'utf8' })
   return { code: r.status, out: r.stdout + r.stderr }
 }
-const cfg = base => `export default defineNuxtConfig({ runtimeConfig: { public: { apiBase: ${base} } } })`
+const pub = cuerpo => `export default defineNuxtConfig({ runtimeConfig: { backendBase: 'http://backend.example:8000', public: { ${cuerpo} } } })`
+const pasa = (d, ...a) => assert.equal(correr(d, ...a).code, 0, correr(d, ...a).out)
+const falla = (d, re, ...a) => { const r = correr(d, ...a); assert.equal(r.code, 1, r.out); if (re) assert.match(r.out, re) }
+const CFG_URL = pub("apiBase: '/demo/api', schedulingApiUrl: '', ssoApiUrl: ''")
 
-test('base relativa y sin llamadas absolutas: pasa', () => {
-  const d = app('ok', cfg("'/demo/api'"), { 'app/a.ts': "export const x = () => $fetch('/demo/api/x')\n" })
-  assert.equal(correr(d).code, 0)
+// ── nuxt.config ───────────────────────────────────────────────────────────────────────────
+test('base relativa y sin llamadas absolutas: pasa (el salto del servidor, privado, no cuenta)', () => {
+  pasa(app('ok', pub("apiBase: '/demo/api'"), { 'app/a.ts': "export const x = () => $fetch('/demo/api/x')\n" }))
+})
+test('apiBase absoluto, de protocolo relativo o con comentario previo: falla', () => {
+  falla(app('abs', pub("apiBase: 'http://localhost:8000'")), /ABSOLUTA|absoluta/)
+  falla(app('proto', pub("apiBase: '//otro.example'")))
+  falla(app('coment', pub("apiBase: '/ok' /* //x */, apiUrl: 'https://x.example'")))
+})
+test('#1/#10 expresión completa: ternario, ?? y || con literal absoluto, y process.env sin coercionar', () => {
+  falla(app('tern', "const apiBase = process.env.DEV ? 'http://localhost:8000' : '/api'\n" + pub('apiBase')))
+  falla(app('nullish', pub("apiBase: process.env.X ?? '/api'")), /process\.env/)
+  falla(app('multi', "const base =\n  process.env.PROD\n    ? '/api'\n    : 'https://dev.example/api'\n" + pub('apiBase: base')))
+  pasa(app('coerc', "const apiBase = resolveClientApiBase(process.env.X, '/api')\n" + pub('apiBase')))
+})
+test('#3 se revisan TODAS las claves, no sólo la primera', () => {
+  falla(app('todas', pub("apiBase: '/ok', usersApiUrl: 'https://u.example', otraUrl: 'https://o.example'")), /otraUrl|usersApiUrl/)
+})
+test('#9 por VALOR (nombre cualquiera) y objetos anidados', () => {
+  falla(app('valor', pub("backendApi: 'https://x.example'")))
+  falla(app('anidado', pub("servicios: { agenda: { baseUrl: 'https://x.example' } }")))
+  falla(app('apikey', pub("miBackend: process.env.X ?? '/a'"), { '.same-origin.json': { apiKeys: ['miBackend'] } }), /process\.env/)
+})
+test('#12 homónimos privados y nombres parecidos no cuentan', () => {
+  pasa(app('priv', "export default defineNuxtConfig({ runtimeConfig: { apiBase: 'http://srv:8000', public: { openapiUrl: '/docs', apiBase: '/ok' } } })"))
+})
+test('un metacarácter en apiKeys no rompe el RegExp', () => {
+  pasa(app('esc', pub("apiBase: '/ok'"), { '.same-origin.json': { apiKeys: ['a.b', 'x(y'] } }))
 })
 
-test('apiBase absoluto por defecto: falla', () => {
-  const d = app('base-abs', cfg("'http://localhost:8000'"))
-  const r = correr(d)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /URL ABSOLUTA/)
+// ── app/ ──────────────────────────────────────────────────────────────────────────────────
+test('#7 URL absoluta en llamada de varias líneas, genérico, constante, WebSocket, sendBeacon, baseURL', () => {
+  const casos = {
+    multilinea: "await $fetch(\n  'https://otro.example/v1/y',\n)\n",
+    generico: "const r = await useFetch<Foo>(\n  `https://otro.example/v1`)\n",
+    constante: "const URL_X = 'https://otro.example/v1'\nawait $fetch(URL_X)\n",
+    socket: "const ws = new WebSocket('wss://otro.example/ws')\n",
+    beacon: "navigator.sendBeacon('//otro.example/b')\n",
+    base: "const c = $fetch.create({ baseURL: 'https://otro.example' })\n",
+  }
+  for (const [n, txt] of Object.entries(casos)) falla(app(`call-${n}`, pub("apiBase: '/ok'"), { 'app/lib/x.ts': `const a = 1\n${txt}` }), /app\/lib\/x\.ts:\d+/)
+})
+test('#6 un «/**» en una cadena no ciega el portón; los comentarios y los *.spec.ts no cuentan', () => {
+  falla(app('glob', pub("apiBase: '/ok'"), { 'app/x.ts': "const g = 'app/**/*.vue'\nawait $fetch('https://otro.example/x')\n" }), /x\.ts:2/)
+  pasa(app('coment', pub("apiBase: '/ok'"), {
+    'app/a.ts': "// $fetch('https://otro.example/x')\n/* https://otro.example */\n",
+    'app/a.spec.ts': "await $fetch('https://otro.example/x')\n",
+    'app/b.vue': '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n<!-- https://otro.example -->\n',
+  }))
+})
+test('#5 SSO por URL parseada: ruta real pasa; subdominio engañoso o ruta de API no', () => {
+  pasa(app('sso', pub("apiBase: '/ok'"), { 'app/a.ts': "const u = `https://devapps.hematologico.com/auth/login`\nconst p = 'https://apps.hematologico.com/'\n" }))
+  falla(app('sso-falso', pub("apiBase: '/ok'"), { 'app/a.ts': "$fetch('https://devapps.hematologico.com.evil.example/auth/x')\n" }))
+  falla(app('sso-api', pub("apiBase: '/ok'"), { 'app/a.ts': "$fetch('https://apps.hematologico.com/finance/api/x')\n" }))
+  falla(app('sso-clave', pub("apiBase: '/ok', ssoEvil: 'https://otro.example'")))
+})
+test('#11 excepciones: una entrada por URL, con host real y motivo; las huérfanas fallan', () => {
+  const f = { 'app/lib/x.ts': "await $fetch('https://cdn.example/a.json')\nawait $fetch('https://cdn.example/b.json')\n" }
+  const e = (match, reason = 'archivo estático público, sin datos de la persona') => ({ allow: [{ file: 'app/lib/x.ts', match, reason }] })
+  falla(app('allow-una', pub("apiBase: '/ok'"), { ...f, '.same-origin.json': e('https://cdn.example/a.json') }), /b\.json/)
+  pasa(app('allow-dos', pub("apiBase: '/ok'"), { ...f, '.same-origin.json': { allow: [e('https://cdn.example/a.json').allow[0], e('https://cdn.example/b.json').allow[0]] } }))
+  falla(app('allow-sin-host', pub("apiBase: '/ok'"), { ...f, '.same-origin.json': e('cdn.example') }), /inválida/)
+  falla(app('allow-sin-motivo', pub("apiBase: '/ok'"), { ...f, '.same-origin.json': e('https://cdn.example/a.json', 'ok') }), /inválida/)
+  falla(app('allow-huerfana', pub("apiBase: '/ok'"), { 'app/lib/x.ts': 'export const x = 1\n', '.same-origin.json': e('https://cdn.example/a.json') }), /ya no coincide/)
 })
 
-test('base de protocolo relativo («//host») también falla', () => {
-  const d = app('base-proto', cfg("'//otro.example'"))
-  assert.equal(correr(d).code, 1)
+// ── despliegue ────────────────────────────────────────────────────────────────────────────
+const compose = linea => `services:\n  web:\n    environment:\n      ${linea}\n`
+const wf = linea => `jobs:\n  d:\n    steps:\n      - run: ${linea}\n`
+test('#4 literal absoluto en compose falla, y externalKeys NO lo exime', () => {
+  const d = app('dep-lit', CFG_URL, { 'docker-compose.deploy.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: https://api.example/queue/api') })
+  falla(d, /ABSOLUTA/)
+  falla(app('dep-lit-ext', CFG_URL, {
+    'docker-compose.deploy.yml': compose('- NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/queue/api'),
+    '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido revisado en el PR de adopción' }] },
+  }), /ABSOLUTA/)
+})
+test('variable externa: falla sin lista, pasa con externalKeys; defecto relativo visible pasa; vacío o absoluto no', () => {
+  const g = { '.github/workflows/d.yml': 'jobs:\n  d:\n    env:\n      NUXT_PUBLIC_SCHEDULING_API_URL: ${{ vars.NUXT_PUBLIC_SCHEDULING_API_URL }}\n' }
+  falla(app('var', CFG_URL, g), /variable externa/)
+  pasa(app('var-ok', CFG_URL, { ...g, '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido revisado en el PR de adopción' }] } }))
+  pasa(app('var-rel', CFG_URL, { 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: ${NUXT_PUBLIC_SCHEDULING_API_URL:-/queue/api}') }))
+  falla(app('var-vacio', CFG_URL, { 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: ${X:-}') }), /variable externa/)
+  falla(app('var-abs', CFG_URL, { 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: ${X:-https://api.example/q}') }), /ABSOLUTA/)
+})
+test('#8 formas del despliegue: run/export, --build-arg, Dockerfile ARG, .env.production, clave anidada', () => {
+  falla(app('run', CFG_URL, { '.github/workflows/d.yml': wf('export NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/q && build') }), /ABSOLUTA/)
+  falla(app('barg', CFG_URL, { '.github/workflows/d.yml': wf('docker build --build-arg NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/q .') }), /ABSOLUTA/)
+  falla(app('docker', CFG_URL, { Dockerfile: 'FROM x\nARG NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/q\n' }), /ABSOLUTA/)
+  falla(app('envprod', CFG_URL, { '.env.production': 'NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/q\n' }), /ABSOLUTA/)
+  falla(app('anid', pub("servicios: { agenda: { baseUrl: '' } }"), { 'docker-compose.yml': compose('NUXT_PUBLIC_SERVICIOS_AGENDA_BASE_URL: https://x.example') }), /ABSOLUTA/)
+  pasa(app('env-ejemplo', CFG_URL, { '.env.example': 'NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/q\n' }))
+})
+test('SSO por nombre cerrado y valores relativos en el despliegue: pasa', () => {
+  pasa(app('dep-ok', CFG_URL, { 'docker-compose.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: /queue/api\n      NUXT_PUBLIC_SSO_API_URL: ${SSO}') }))
+})
+test('#13 monorepo: deployFiles limita los archivos revisados', () => {
+  const malo = { 'docker-compose.otra.yml': compose('NUXT_PUBLIC_SCHEDULING_API_URL: https://api.example/q') }
+  falla(app('mono', CFG_URL, malo))
+  pasa(app('mono-ok', CFG_URL, { ...malo, '.same-origin.json': { deployFiles: ['docker-compose.esta.yml'] } }))
+})
+test('externalKeys huérfana o sin motivo: falla', () => {
+  falla(app('ext-huerfana', CFG_URL, { '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido revisado en el PR' }] } }), /ya no se fija/)
+  falla(app('ext-sin', CFG_URL, { '.same-origin.json': { externalKeys: [{ key: 'schedulingApiUrl', reason: 'x' }] } }), /inválida/)
 })
 
-test('otro nombre de clave: se detecta por la lista común y por --api-key / .same-origin.json', () => {
-  const nuxt = "export default defineNuxtConfig({ runtimeConfig: { public: { backendApi: 'https://x.example' } } })"
-  const d = app('clave', nuxt)
-  assert.equal(correr(d).code, 0, 'sin configurar, un nombre desconocido no se vigila')
-  assert.equal(correr(d, '--api-key=backendApi').code, 1)
-  const d2 = app('clave2', nuxt, {}, { '.same-origin.json': JSON.stringify({ apiKeys: ['backendApi'] }) })
-  assert.equal(correr(d2).code, 1)
-  const d3 = app('clave3', "export default defineNuxtConfig({ runtimeConfig: { public: { apiUrl: 'https://x.example' } } })")
-  assert.equal(correr(d3).code, 1, 'apiUrl está entre los nombres comunes')
+// ── rama ownBackend y casos sin base ──────────────────────────────────────────────────────
+test('ownBackend: exige un useApi que derive la base', () => {
+  const nuxt = 'export default defineNuxtConfig({ runtimeConfig: { public: { ownBackend: true } } })'
+  falla(app('own-no', nuxt), /ownBackend/)
+  pasa(app('own-si', nuxt, { 'app/composables/api/useApi.ts': 'export const f = () => $fetch.create({ baseURL: deriveApiBase(x) })\n' }))
+  falla(app('own-comentado', nuxt, { 'app/composables/useApi.ts': '// baseURL: deriveApiBase(x)\n' }), /ownBackend/)
 })
-
-test('process.env crudo alimentando la base: falla', () => {
-  const d = app('env', "const apiBase = process.env.NUXT_PUBLIC_API_BASE ?? '/api'\nexport default defineNuxtConfig({ runtimeConfig: { public: { apiBase } } })")
-  assert.equal(correr(d).code, 1)
-})
-
-test('código del navegador con URL absoluta: falla, con archivo y línea', () => {
-  const d = app('abs-call', cfg("'/demo/api'"), { 'app/lib/x.ts': "const a = 1\nawait $fetch('https://otro.example/v1/y')\n" })
-  const r = correr(d)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /app\/lib\/x\.ts:2/)
-})
-
-test('baseURL absoluta en un cliente: falla', () => {
-  const d = app('abs-base', cfg("'/demo/api'"), { 'app/c.ts': "export const c = $fetch.create({ baseURL: 'https://otro.example' })\n" })
-  assert.equal(correr(d).code, 1)
-})
-
-test('la superficie de SSO y los comentarios no cuentan', () => {
-  const d = app('sso', cfg("'/demo/api'"), {
-    'app/a.ts': "// $fetch('https://otro.example/x')\nconst u = $fetch(`https://apps.hematologico.com/sso/session`)\n",
-  })
-  assert.equal(correr(d).code, 0)
-})
-
-test('excepción revisada en .same-origin.json: pasa', () => {
-  const d = app('allow', cfg("'/demo/api'"),
-    { 'app/lib/x.ts': "await $fetch('https://cdn.example/estatico.json')\n" },
-    { '.same-origin.json': JSON.stringify({ allow: [{ file: 'app/lib/x.ts', match: 'https://cdn.example/estatico.json', reason: 'archivo estático público, sin datos de la persona' }] }) })
-  assert.equal(correr(d).code, 0)
-})
-
-test('excepción sin motivo real, o que ya no coincide con nada: falla', () => {
-  const sinMotivo = app('allow-sin', cfg("'/demo/api'"),
-    { 'app/lib/x.ts': "await $fetch('https://cdn.example/a.json')\n" },
-    { '.same-origin.json': JSON.stringify({ allow: [{ file: 'app/lib/x.ts', match: 'https://cdn.example/a.json', reason: 'ok' }] }) })
-  assert.equal(correr(sinMotivo).code, 1)
-  const huerfana = app('allow-huerfana', cfg("'/demo/api'"), { 'app/lib/x.ts': 'export const x = 1\n' },
-    { '.same-origin.json': JSON.stringify({ allow: [{ file: 'app/lib/x.ts', match: 'https://cdn.example/a.json', reason: 'ya no se usa esta llamada externa' }] }) })
-  const r = correr(huerfana)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /ya no coincide/)
-})
-
-test('app sin base declarada: pasa; sin nuxt.config: falla', () => {
-  assert.equal(correr(app('sin-base', 'export default defineNuxtConfig({})')).code, 0)
+test('app sin base declarada pasa; sin nuxt.config o sin app/ falla', () => {
+  pasa(app('sin-base', 'export default defineNuxtConfig({})'))
   const vacio = join(raiz, 'vacio'); mkdirSync(vacio)
   assert.equal(correr(vacio).code, 1)
-})
-
-// ── Claves públicas de URL y valores de despliegue ────────────────────────────────────────
-const cfgUrl = "export default defineNuxtConfig({ runtimeConfig: { public: { apiBase: '/demo/api', schedulingApiUrl: '', ssoApiUrl: '' } } })"
-
-test('compose con URL absoluta para una clave pública de URL: falla', () => {
-  const d = app('dep-compose', cfgUrl, {}, {
-    'docker-compose.deploy.yml': 'services:\n  web:\n    environment:\n      - NUXT_PUBLIC_SCHEDULING_API_URL=https://api.example/queue/api\n',
-  })
-  const r = correr(d)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /schedulingApiUrl/)
-})
-
-test('workflow con ${{ vars.X }} sin lista de excepciones: falla (cierra por el lado seguro)', () => {
-  const d = app('dep-vars', cfgUrl, {}, {
-    '.github/workflows/deploy.yml': 'jobs:\n  d:\n    env:\n      NUXT_PUBLIC_SCHEDULING_API_URL: ${{ vars.NUXT_PUBLIC_SCHEDULING_API_URL }}\n',
-  })
-  const r = correr(d)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /variable externa/)
-})
-
-test('workflow con ${{ vars.X }} y clave en externalKeys con motivo: pasa', () => {
-  const d = app('dep-vars-ok', cfgUrl, {}, {
-    '.github/workflows/deploy.yml': 'jobs:\n  d:\n    env:\n      NUXT_PUBLIC_SCHEDULING_API_URL: ${{ vars.NUXT_PUBLIC_SCHEDULING_API_URL }}\n',
-    '.same-origin.json': JSON.stringify({ externalKeys: [{ key: 'schedulingApiUrl', reason: 'servicio compartido detrás del proxy, revisado en el PR de adopción' }] }),
-  })
-  assert.equal(correr(d).code, 0)
-})
-
-test('despliegue con valor relativo y clave SSO externa: pasa', () => {
-  const d = app('dep-rel', cfgUrl, {}, {
-    'docker-compose.yml': 'services:\n  web:\n    environment:\n      NUXT_PUBLIC_SCHEDULING_API_URL: /queue/api\n      NUXT_PUBLIC_SSO_API_URL: ${SSO}\n',
-  })
-  assert.equal(correr(d).code, 0)
-})
-
-test('clave pública de URL con defecto absoluto (no sólo apiBase): falla', () => {
-  const d = app('def-abs', "export default defineNuxtConfig({ runtimeConfig: { public: { apiBase: '/x', usersApiUrl: 'https://u.example' } } })")
-  assert.equal(correr(d).code, 1)
-})
-
-test('externalKeys huérfana: falla', () => {
-  const d = app('ext-huerfana', cfgUrl, {}, { '.same-origin.json': JSON.stringify({ externalKeys: [{ key: 'noExiste', reason: 'ya no existe esta clave en la app' }] }) })
-  assert.equal(correr(d).code, 1)
 })

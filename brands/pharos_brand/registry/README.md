@@ -180,41 +180,50 @@ contract draws from is the LCH colour set (`Interval-Col/brand-assets` → `hema
 
 ## Same-origin (`check-same-origin-api.mjs`, RFC 0013)
 
-El sync copia el portón con los demás `check-*.mjs`. **No corre solo**: cada app lo encadena en su
-`lint-check` (en `package.json`, desde la carpeta que contiene `app/` y `nuxt.config.ts`):
+El sync copia el portón con los demás `check-*.mjs`, pero **no corre solo**: cada app lo encadena
+en su `lint-check` (en `package.json`, desde la carpeta que contiene `app/` y `nuxt.config.ts`):
 
 ```json
 "lint-check": "eslint . --max-warnings 0 && … && node scripts/check-same-origin-api.mjs"
 ```
 
-En un monorepo con varias apps Nuxt (p. ej. `public-web`) se corre una vez por app.
+En un monorepo con varias apps Nuxt se corre una vez por app. Cierra por el lado seguro: si no
+puede ver un valor, falla y pide una excepción revisada.
 
-**Configuración opcional** — `.same-origin.json` junto a `nuxt.config.ts`. Es un archivo revisado:
+**Qué revisa**
+
+1. `nuxt.config`, sólo dentro de `runtimeConfig.public` (el salto del servidor, privado, sí es
+   absoluto). Vigila toda clave que termine en `Url`/`URL`/`Base`/`BaseUrl`, las `apiKeys`
+   configuradas y, por valor, cualquier clave pública con una URL absoluta (también en objetos
+   anidados). Lee la expresión completa y las constantes que use: falla con un literal absoluto o
+   con `process.env`/`import.meta.env` que no pase por un coercionador (`resolveClientApiBase`,
+   `deriveApiBase`, o los de `coercers`).
+2. `app/`: falla todo literal `http(s)://`, `ws(s)://` o `//host` fuera de comentarios. Se excluyen
+   `*.spec.*`/`*.test.*`, el código generado (`app/lib/api/generated/`), `www.w3.org` y la
+   superficie de SSO (RFC 0002: host conocido + prefijo de ruta, por URL parseada).
+3. El despliegue: el valor de `NUXT_PUBLIC_<CLAVE>` en `docker-compose*.yml`,
+   `.github/workflows/*.yml`, `Dockerfile*` y `.env.production` (de `.env.example` sólo cuentan los
+   nombres; nunca se leen `.env` reales). Un literal absoluto falla siempre. Un valor que viene de
+   una variable no se puede ver y falla, salvo que su defecto visible sea relativo
+   (`${X:-/app/api}`) o la clave esté en `externalKeys`.
+
+**Configuración opcional** — `.same-origin.json` junto a `nuxt.config.ts`; es un archivo revisado:
 va en el PR de la app y lo ve su CODEOWNERS.
 
 ```json
 {
   "apiKeys": ["backendApi"],
-  "allow": [
-    { "file": "app/lib/ejemplo.ts", "match": "https://cdn.example/estatico.json",
-      "reason": "archivo estático público, sin datos de la persona" }
-  ]
+  "coercers": ["miCoercionador"],
+  "deployFiles": ["docker-compose.deploy.yml", ".github/workflows/ci-cd.yml"],
+  "externalKeys": [{ "key": "webSocketUrl", "reason": "motivo revisado, al menos 15 caracteres" }],
+  "allow": [{ "file": "app/lib/ejemplo.ts", "match": "https://cdn.example/estatico.json",
+              "reason": "archivo estático público, sin datos de la persona" }]
 }
 ```
 
-- `apiKeys` se suma a los nombres comunes; también acepta `--api-key=<nombre>`. El destino del
-  proxy del servidor (`backendBase`…) **no** se vigila: ése sí es absoluto.
-- Cada excepción exige `file`, `match` (subcadena de la línea) y un `reason` real (≥ 15
-  caracteres). Una excepción que ya no coincide con nada **falla**, para que la lista no se pudra.
-- **También se vigila lo que el despliegue le pone a la clave.** El defecto de `nuxt.config` no es
-  el valor que corre: `schedulingApiUrl: ''` pasa el config y el despliegue la fija en una URL
-  absoluta. El portón vigila toda clave de `runtimeConfig.public` que termine en `Url`/`URL`/`Base`/
-  `BaseUrl` (menos las de SSO, `sso*`) y busca `NUXT_PUBLIC_<CLAVE>` en `docker-compose*.yml` y en
-  `.github/workflows/*.yml` (de la app y de la raíz del repo; nunca lee `.env` reales). Falla si el
-  valor es absoluto, y **también si viene de una variable** (`${{ vars.X }}`, `secrets.X`, `${X}`):
-  no puede ver su valor, así que falla por el lado seguro. Si es legítimo, decláralo con motivo:
-  `"externalKeys": [{ "key": "webSocketUrl", "reason": "…" }]`. Esa lista se revisa en el PR de la
-  app y una entrada que ya no coincide con nada falla.
-- Sin clave de base declarada el portón pasa (app sin backend propio), pero la comprobación de
-  llamadas absolutas desde `app/` sigue corriendo.
+- `allow`: una entrada por URL; `match` es una URL absoluta con host que aparece en el archivo.
+- `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
+- `deployFiles` (monorepo): limita los archivos de despliegue revisados a los de esa app.
+- Toda excepción que ya no se use **falla**, para que las listas no se pudran.
+- Sin `.git` sobre la app, pasa `--repo-root=<dir>`; si no, el portón avisa y sólo mira la carpeta.
 - Pruebas: `node --test scripts/test_same_origin_gate.mjs`.
