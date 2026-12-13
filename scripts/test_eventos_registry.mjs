@@ -210,7 +210,7 @@ test('PQR: los campos de contacto no se autocompletan', () => {
 const lleno = (cambios = {}) => ({
   ...P.formularioVacio(), descripcion: 'Texto sintético.', sede: 'oviedo', proceso: 'P1',
   nombre: 'Persona Ejemplo', contacto: 'correo@ejemplo.invalid', direccion: 'Calle Ejemplo', entidad: 'Entidad Ejemplo',
-  orden: '0000001', representante: true, ...cambios,
+  orden: '123', representante: true, ...cambios,
 })
 
 test('construirCuerpo: sin autorización no viajan contacto ni autoriza_como, aunque se hayan escrito', () => {
@@ -225,7 +225,7 @@ test('construirCuerpo: con autorización, el contacto va completo y solo dentro 
   const c = P.construirCuerpo(lleno({ autoriza: true }), 'lch')
   assert.equal(c.autorizacion, 'autorizo')
   assert.equal(c.autoriza_como, 'representante')
-  assert.deepEqual(c.contacto, { nombre: 'Persona Ejemplo', medio: 'correo', contacto: 'correo@ejemplo.invalid', direccion: 'Calle Ejemplo', entidad: 'Entidad Ejemplo', orden_servicio: '0000001' })
+  assert.deepEqual(c.contacto, { nombre: 'Persona Ejemplo', medio: 'correo', contacto: 'correo@ejemplo.invalid', direccion: 'Calle Ejemplo', entidad: 'Entidad Ejemplo', orden_servicio: '123' })
   assert.equal(c.sede, 'oviedo')
   assert.equal(c.proceso_codigo, 'P1')
   assert.equal(c.aviso_version, 'lch-pendiente-v0')
@@ -269,10 +269,10 @@ test('camposDelCliente: los campos del servidor se traducen a controles; los des
   assert.deepEqual(P.camposDelCliente(undefined), [])
 })
 
-test('PQR: la entrada de la orden solo acepta dígitos y tiene tope de largo', () => {
+test('PQR: la entrada de la orden solo acepta dígitos y no delata el formato (repo público)', () => {
   const orden = plantillaPqr.match(/<input id="pg-pqr-orden"[^>]*>/)[0]
   assert.match(orden, /inputmode="numeric"/)
-  assert.match(orden, /maxlength=/)
+  assert.doesNotMatch(orden, /maxlength|minlength|size=/) // el largo de la orden es del servidor
   assert.match(formPqr, /f\.orden = d/) // lo que no es dígito se quita al escribir
 })
 

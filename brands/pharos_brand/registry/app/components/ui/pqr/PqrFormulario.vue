@@ -90,7 +90,8 @@ const haySugerencia = computed(() => conOrden.value && SOLO_DIGITOS.test(ordenSu
 const ocupado = computed(() => resultado.value !== null || formularioSucio(f, props.sedeInicial))
 watch(ocupado, v => emit('ocupado', v), { immediate: true })
 
-// La orden solo lleva dígitos: lo demás se quita mientras se escribe (el formato lo valida el servidor).
+// La orden solo lleva dígitos: lo demás se quita mientras se escribe. El formato (y el largo) lo valida
+// el servidor y nunca se escribe aquí: este repositorio es público.
 watch(() => f.orden, (v) => { const d = v.replace(/\D/g, ''); if (d !== v) f.orden = d })
 
 // Retirar la autorización borra lo escrito en el contacto: no se queda en memoria esperando.
@@ -298,7 +299,7 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
           </div>
           <div v-if="conOrden" class="space-y-1">
             <label for="pg-pqr-orden" class="font-medium">{{ TEXTOS_PQR.orden }}</label>
-            <input id="pg-pqr-orden" v-model="f.orden" type="text" inputmode="numeric" maxlength="7" pattern="[0-9]*" autocomplete="off" :class="campo" :aria-invalid="marcado('orden')" :aria-describedby="descrito('orden', 'pg-pqr-orden-ayuda')" data-pg-campo="orden">
+            <input id="pg-pqr-orden" v-model="f.orden" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" :class="campo" :aria-invalid="marcado('orden')" :aria-describedby="descrito('orden', 'pg-pqr-orden-ayuda')" data-pg-campo="orden">
             <p v-if="marcado('orden')" id="pg-pqr-err-orden" class="text-xs text-status-error">{{ errorDe('orden') }}</p>
             <p id="pg-pqr-orden-ayuda" class="text-xs">{{ TEXTOS_PQR.ordenAyuda }}</p>
             <Button v-if="haySugerencia && f.orden !== ordenSugeridaLimpia" type="button" variant="link" size="sm" class="h-auto p-0" data-pg-pqr-usar-orden @click="f.orden = ordenSugeridaLimpia">
