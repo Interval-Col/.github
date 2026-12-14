@@ -42,6 +42,9 @@ function causaDe(status: number): CausaDeErrorPqr {
   if (status === 404) return 'apagado'
   if (status === 422) return 'validacion'
   if (status === 503) return 'reglas'
+  // 502/504: el BFF no supo qué contestó Organización (tiempo agotado o respuesta rara); la PQR
+  // pudo quedar guardada. «red» pide confirmar con Comunicaciones antes de reenviar: no duplica.
+  if (status === 502 || status === 504) return 'red'
   return 'otro'
 }
 

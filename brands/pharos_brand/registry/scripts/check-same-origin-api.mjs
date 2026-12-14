@@ -127,7 +127,9 @@ function tokeniza(texto, html = false) {
 }
 /** Igual que `limpio` pero con el interior de las cadenas en `_`: para leer ESTRUCTURA. */
 function enmascara(limpio, cadenas) {
-  const a = [...limpio]
+  // Por unidades UTF-16, como `ini`/`fin`: `[...limpio]` junta los pares sustitutos (un emoji)
+  // en un solo elemento y corre la máscara de todo lo que sigue.
+  const a = limpio.split('')
   for (const { ini, fin } of cadenas) for (let k = ini + 1; k < fin - 1; k++) if (a[k] !== '\n') a[k] = '\u2588'
   return a.join('')
 }

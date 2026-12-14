@@ -48,6 +48,10 @@ test('#1/#10 expresión completa: ternario, ?? y || con literal absoluto, y proc
   falla(app('multi', "const base =\n  process.env.PROD\n    ? '/api'\n    : 'https://dev.example/api'\n" + pub('apiBase: base')))
   pasa(app('coerc', "const apiBase = resolveClientApiBase(process.env.X, '/api')\n" + pub('apiBase')))
 })
+test('un emoji (par sustituto UTF-16) antes de runtimeConfig.public no corre la máscara', () => {
+  pasa(app('emoji', "export default defineNuxtConfig({ app: { head: { title: '\u{1F4CA}' } }, runtimeConfig: { public: { apiBase: '/ti/api' } } })"))
+  falla(app('emoji-abs', "export default defineNuxtConfig({ app: { head: { title: '\u{1F4CA}' } }, runtimeConfig: { public: { apiBase: 'https://x.example' } } })"))
+})
 test('#3 se revisan TODAS las claves, no sólo la primera', () => {
   falla(app('todas', pub("apiBase: '/ok', usersApiUrl: 'https://u.example', otraUrl: 'https://o.example'")), /otraUrl|usersApiUrl/)
 })
