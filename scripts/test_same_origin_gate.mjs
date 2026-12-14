@@ -250,3 +250,69 @@ test('linkFiles: datos de enlaces pasan; con fetch dentro falla; huérfana falla
   falla(app('lf-sin-motivo', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n", '.same-origin.json': { linkFiles: [{ file: 'app/utils/refs.ts', reason: 'x' }] } }), /inválida/)
   falla(app('lf-no-listado', pub("apiBase: '/ok'"), { 'app/utils/refs.ts': "export const r = 'https://doi.example/1'\n" }))
 })
+
+// ── Costo de adopción (2026-12-13): pmtiles del registry, guardas y publicUrls ─────────────
+test('mapa.ts del registry: la plantilla pmtiles://${o.url} está exenta, sólo ahí y sólo exacta', () => {
+  const cuerpo = "export const f = (o) => ({ url: `pmtiles://${o.url}` })\n"
+  pasa(app('mapa-ok', pub("apiBase: '/ok'"), { 'app/lib/mapa.ts': cuerpo }))
+  falla(app('mapa-otro-archivo', pub("apiBase: '/ok'"), { 'app/lib/otro.ts': cuerpo }), /pmtiles/)
+  falla(app('mapa-otra-plantilla', pub("apiBase: '/ok'"), { 'app/lib/mapa.ts': "export const f = (o) => `pmtiles://otro.example/${o.url}`\n" }), /otro\.example/)
+})
+test('cadenas que terminan en :// o //: guardas de replace/slice/comparación pasan; concatenar sigue fallando', () => {
+  const ok = [
+    "export const a = (u) => u.replace('https://', '')\n",
+    "export const b = (u) => u.slice('//') && u.split('://')\n",
+    "export const c = (u) => u === 'https://' || u !== '//' || 'http://' == u\n",
+    "export const d = (u) => u.startsWith('https://') && u.endsWith('//') && u.includes('://') && u.indexOf('://') > 0\n",
+  ]
+  ok.forEach((txt, i) => pasa(app(`guarda-${i}`, pub("apiBase: '/ok'"), { 'app/a.ts': txt })))
+  falla(app('concat', pub("apiBase: '/ok'"), { 'app/a.ts': "export const u = (h) => 'https://' + h\n" }), /termina en/)
+  falla(app('concat-tpl', pub("apiBase: '/ok'"), { 'app/a.ts': "export const u = (h) => `https://${h}` + `//`\n" }))
+})
+test('publicUrls: valor visible exento por clave+valor exactos; cambia el valor, la clave o falta el motivo: falla', () => {
+  const cfg = pub("apiBase: '/ok', siteUrl: 'https://sitio.example'")
+  const pu = valor => ({ '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: valor, reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } })
+  pasa(app('pu-ok', cfg, pu('https://sitio.example')))
+  falla(app('pu-valor', cfg, pu('https://otro.example')), /sitio\.example|publicUrls/)
+  falla(app('pu-clave', cfg, { '.same-origin.json': { publicUrls: [{ key: 'otraUrl', value: 'https://sitio.example', reason: 'URL canónica del sitio para metadatos' }] } }), /sitio\.example/)
+  falla(app('pu-motivo', cfg, { '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: 'https://sitio.example', reason: 'x' }] } }), /inválida/)
+  falla(app('pu-huerfana', pub("apiBase: '/ok'"), pu('https://sitio.example')), /publicUrls/)
+})
+test('publicUrls: también exime el valor visible en el despliegue (NUXT_PUBLIC_SITE_URL)', () => {
+  const cfg = pub("apiBase: '/ok', siteUrl: 'https://sitio.example'")
+  const cj = { '.same-origin.json': { publicUrls: [{ key: 'siteUrl', value: 'https://sitio.example', reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } }
+  pasa(app('pu-dep-ok', cfg, { ...cj, 'docker-compose.yml': 'services:\n  w:\n    environment:\n      NUXT_PUBLIC_SITE_URL: https://sitio.example\n' }))
+  falla(app('pu-dep-otro', cfg, { ...cj, 'docker-compose.yml': 'services:\n  w:\n    environment:\n      NUXT_PUBLIC_SITE_URL: https://malo.example\n' }), /malo\.example/)
+})
+
+// ── Hallazgos de revisión (2026-12-13): guardas concatenadas, comentarios y publicUrls ─────
+test('guardas pegadas a una concatenación (+) siguen fallando', () => {
+  const malos = [
+    "export const a = (api, h) => api.replace('https://' + h)\n",
+    "export const b = (h) => location.replace('https://' + h)\n",
+    "export const c = (h) => router.replace('//' + h)\n",
+    "export const d = (h) => $fetch(''.slice('https://') + h)\n",
+    "export const e = (x, h) => x == 'https://' + h\n",
+    "export const f = (x, h) => h + 'https://' == x\n",
+  ]
+  malos.forEach((txt, i) => falla(app(`guarda-mala-${i}`, pub("apiBase: '/ok'"), { 'app/a.ts': txt }), /termina en/))
+})
+test('un comentario no activa la guarda de comparación', () => {
+  falla(app('guarda-coment', pub("apiBase: '/ok'"), { 'app/a.ts': "export const a = (h) => $fetch( // ==\n 'https://' + h)\n" }), /termina en/)
+  falla(app('guarda-coment2', pub("apiBase: '/ok'"), { 'app/a.ts': "export const a = (h) => $fetch(/* == */ 'https://' + h)\n" }), /termina en/)
+})
+test('publicUrls no puede eximir una base de API, un valor no http(s) ni una URL leída en un archivo que llama', () => {
+  const pu = (key, value = 'https://sitio.example') => ({ '.same-origin.json': { publicUrls: [{ key, value, reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } })
+  falla(app('pu-base', pub("apiBase: 'https://sitio.example'"), pu('apiBase')), /no puede eximirse/)
+  falla(app('pu-sufijo', pub("apiBase: '/ok', otraBase: 'https://sitio.example'"), pu('otraBase')), /no puede eximirse/)
+  falla(app('pu-wss', pub("apiBase: '/ok', siteUrl: 'wss://sitio.example'"), pu('siteUrl', 'wss://sitio.example')), /no puede eximirse|inválida/)
+  const cfg = pub("apiBase: '/ok', siteUrl: 'https://sitio.example'")
+  falla(app('pu-llamada', cfg, { ...pu('siteUrl'), 'app/a.ts': "export const f = () => { const c = useRuntimeConfig(); return $fetch(c.public.siteUrl + '/x') }\n" }), /public\.siteUrl/)
+  pasa(app('pu-enlace', cfg, { ...pu('siteUrl'), 'app/a.vue': '<template><a :href="config.public.siteUrl">x</a></template>\n<script setup lang="ts">\nconst config = useRuntimeConfig()\n</script>\n' }))
+})
+test('publicUrls se compara por la ruta completa, no por la hoja', () => {
+  const cfg = pub("apiBase: '/ok', sitio: { siteUrl: 'https://sitio.example' }")
+  const cj = key => ({ '.same-origin.json': { publicUrls: [{ key, value: 'https://sitio.example', reason: 'URL canónica del sitio para metadatos, no es una llamada' }] } })
+  pasa(app('pu-ruta', cfg, cj('sitio.siteUrl')))
+  falla(app('pu-hoja', cfg, cj('siteUrl')), /sitio\.example/)
+})
