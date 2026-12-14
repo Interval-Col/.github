@@ -3,7 +3,7 @@
 # sync-pharos-registry.sh — copy the shared Pháros design-system foundation
 # into a consuming app (RFC 0008 Q3: copy-in registry, NOT a runtime package).
 #
-# Syncs: tokens.css (+ .sha256 drift sidecar) · the 9 gate scripts (check-*.mjs)
+# Syncs: tokens.css (+ .sha256 drift sidecar) · the gate scripts (check-*.mjs)
 #        · eslint.config.mjs template · pharos-lint-check.yml (its working-directory
 #        + pnpm cache path auto-set to the app's FE subdir) · registry/app/**.
 #
@@ -256,6 +256,8 @@ COMPANIONS=(
   "components/ui/multi-select/MultiSelect.vue:components/ui/button/Button.vue"
   "components/ui/multi-select/MultiSelect.vue:components/ui/button/index.ts"
   "components/ui/multi-select/MultiSelect.vue:lib/utils.ts"
+  # IdentidadPaciente reads the reveal context; without it the import breaks.
+  "components/ui/identidad-paciente/IdentidadPaciente.vue:composables/useRevelado.ts"
   # MapaBase (RFC 0043 R1): its types and barrel, the pure lib it draws from, and the Button
   # and Icon of its Mapa/Tabla toggle. The npm deps (maplibre-gl, pmtiles, @protomaps/basemaps)
   # are the adopting app's own `pnpm add` — see mapa-base.md.
@@ -298,6 +300,91 @@ COMPANIONS=(
   "components/ui/eventos/EventosDeMiProceso.vue:lib/utils.ts"
   "components/ui/eventos/EventosDeMiProceso.vue:components/ui/badge/Badge.vue"
   "components/ui/eventos/EventosDeMiProceso.vue:components/ui/badge/index.ts"
+  # «Registrar una PQR» (plan PQR, 4.1): el botón con su panel, el formulario, tipos, barrel y cliente.
+  # El cliente reusa la base y la lectura de errores del de eventos, y la sede sale de los tipos de eventos.
+  # Spec: components/ui/pqr/README.md. Sin npm nuevo.
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/pqr/types.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/pqr/index.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/pqr/PqrFormulario.vue"
+  "components/ui/pqr/RegistrarPqr.vue:lib/pqrApi.ts"
+  "components/ui/pqr/RegistrarPqr.vue:lib/eventosApi.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/eventos/types.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/button/Button.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/button/index.ts"
+  "components/ui/pqr/RegistrarPqr.vue:lib/utils.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/Sheet.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetClose.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetContent.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetDescription.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetFooter.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetHeader.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetOverlay.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetTitle.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/SheetTrigger.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/sheet/index.ts"
+  "components/ui/pqr/PqrFormulario.vue:components/ui/pqr/types.ts"
+  "components/ui/pqr/PqrFormulario.vue:lib/pqrApi.ts"
+  "components/ui/pqr/PqrFormulario.vue:lib/eventosApi.ts"
+  "components/ui/pqr/PqrFormulario.vue:components/ui/eventos/types.ts"
+  "components/ui/pqr/PqrFormulario.vue:components/ui/button/Button.vue"
+  "components/ui/pqr/PqrFormulario.vue:components/ui/button/index.ts"
+  "components/ui/pqr/PqrFormulario.vue:lib/utils.ts"
+  # AccionesGlobales: el bloque de acciones del pie del sidebar, UNO para todas las apps (plan PQR, 4.1).
+  # Va con TODO su árbol, no solo con sus imports directos: el sync recorre los archivos en orden y un
+  # compañero de un compañero que todavía no se copió quedaría fuera en la primera adopción.
+  # El sidebar entra solo por `sidebar/utils.ts` (el contexto); el resto del sidebar es de la app.
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/acciones-globales/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sidebar/utils.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/ReportarEvento.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/EventoFormulario.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/index.ts"
+  # El barrel de eventos exporta también el panel del proceso: sin él (y su badge), el index apuntaría a
+  # un archivo que no llegó.
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/EventosDeMiProceso.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/badge/Badge.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/badge/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/RegistrarPqr.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/types.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/pqr/PqrFormulario.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:lib/pqrApi.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:lib/eventosApi.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/eventos/types.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/button/Button.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/button/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:lib/utils.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/Sheet.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetClose.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetContent.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetDescription.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetFooter.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetHeader.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetOverlay.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetTitle.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/SheetTrigger.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/sheet/index.ts"
+  # El ícono por omisión va por el <Icon> único (RFC 0008): su componente, su lista y el safelist de
+  # Tailwind que lo hace pintar. Sin npm nuevo si la app ya usa <Icon>; si no, ver ui/icon (las tres
+  # dependencias @iconify) y el @import de pharos-icons.css en main.css.
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/Icon.vue"
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/icons.ts"
+  "components/ui/eventos/ReportarEvento.vue:components/ui/icon/index.ts"
+  "components/ui/eventos/ReportarEvento.vue:assets/css/pharos-icons.css"
+  "components/ui/eventos/ReportarEvento.vue:assets/css/iconify-tw-plugin.cjs"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/Icon.vue"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/icons.ts"
+  "components/ui/pqr/RegistrarPqr.vue:components/ui/icon/index.ts"
+  "components/ui/pqr/RegistrarPqr.vue:assets/css/pharos-icons.css"
+  "components/ui/pqr/RegistrarPqr.vue:assets/css/iconify-tw-plugin.cjs"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/Icon.vue"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/icons.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:components/ui/icon/index.ts"
+  "components/ui/acciones-globales/AccionesGlobales.vue:assets/css/pharos-icons.css"
+  "components/ui/acciones-globales/AccionesGlobales.vue:assets/css/iconify-tw-plugin.cjs"
+  # El `index.ts` del diálogo exporta `DialogBody` desde #355: una app que ya tiene el
+  # diálogo recibe el index nuevo en el re-sync, y sin esta entrada el import apuntaría a
+  # un archivo que no llegó.
+  "components/ui/dialog/index.ts:components/ui/dialog/DialogBody.vue"
 )
 is_companion_required() {
   local rel="$1" pair importer companion
@@ -441,7 +528,7 @@ echo "       .theme-numeros | .theme-clinico | .theme-deportivo | .theme-recepci
 echo "     (Default/neutral = no class — LCH Navy.)"
 echo
 echo "  d) Ensure package.json has the lint-check script. Add if missing:"
-echo "       \"lint-check\": \"eslint . --max-warnings 0 && node scripts/check-no-scoped-pages.mjs && node scripts/check-no-raw-html.mjs && node scripts/check-no-hex-colors.mjs && node scripts/check-no-palette-colors.mjs && node scripts/check-token-drift.mjs && node scripts/check-token-usage.mjs && node scripts/check-orphan-vars.mjs && node scripts/check-registry-drift.mjs && node scripts/check-contrast.mjs && node scripts/check-font-allowlist.mjs && node scripts/check-fe-bloat.mjs && node scripts/check-view-verification.mjs\""
+echo "       \"lint-check\": \"eslint . --max-warnings 0 && node scripts/check-no-scoped-pages.mjs && node scripts/check-no-raw-html.mjs && node scripts/check-no-hex-colors.mjs && node scripts/check-no-palette-colors.mjs && node scripts/check-token-drift.mjs && node scripts/check-token-usage.mjs && node scripts/check-orphan-vars.mjs && node scripts/check-registry-drift.mjs && node scripts/check-contrast.mjs && node scripts/check-font-allowlist.mjs && node scripts/check-fe-bloat.mjs && node scripts/check-view-verification.mjs && node scripts/check-same-origin-api.mjs\""
 echo
 echo "  e) Install ESLint + generate Nuxt types:"
 echo "       pnpm add -D @nuxt/eslint"

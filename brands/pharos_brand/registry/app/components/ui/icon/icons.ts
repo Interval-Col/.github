@@ -101,6 +101,10 @@ export const ICONS = {
   timeExpired: 'lucide--alarm-clock-off', // cancelled/expired time (orphan → substitute)
   appWindow: 'lucide--app-window', // generic application (orphan → substitute)
 
+  // ── Lucide — acciones globales del sidebar (ui/acciones-globales) ──
+  reportarEvento: 'lucide--message-square-warning',
+  registrarPqr: 'lucide--messages-square',
+
   // ── Material Symbols — admission-patient clinical/UI coverage (verified) ──
   calendarBusy: 'material-symbols--event-busy-outline',
   receipt: 'material-symbols--receipt-outline',

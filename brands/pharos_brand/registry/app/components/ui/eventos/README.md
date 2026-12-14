@@ -19,9 +19,12 @@ del proceso. Una sola definición para que no haya una copia por app (mismo argu
 | barrel | `app/components/ui/eventos/index.ts` | exporta lo anterior |
 | cliente | `app/lib/eventosApi.ts` | `crearEventosApi({ apiBase, headers?, fetch? })`: las tres llamadas, con la base validada |
 
-**Dependencias por app:** ninguna nueva. Usa `ui/button`, `ui/badge`, `ui/sheet`, `lib/utils` y
-`lucide-vue-next`, que toda app adoptante ya sincroniza (compañeros declarados en
-`sync-pharos-registry.sh`). Solo contrato de tokens: sin hex, sin paleta cruda.
+**Dependencias por app:** usa `ui/button`, `ui/badge`, `ui/sheet`, `lib/utils` y el `<Icon>` único
+(`ui/icon` + `assets/css/pharos-icons.css`, RFC 0008), con compañeros declarados en
+`sync-pharos-registry.sh`. El ícono por omisión de `ReportarEvento` va por `<Icon>`: una app que todavía
+no usa `<Icon>` instala `@iconify-json/lucide`, `@iconify-json/material-symbols` y `@iconify/tailwind` e
+importa `pharos-icons.css` en su `main.css` (ver `ui/icon`); sin eso el ícono sale en blanco. Solo
+contrato de tokens: sin hex, sin paleta cruda.
 
 ## Props que pasa la app anfitriona
 
@@ -35,6 +38,10 @@ del proceso. Una sola definición para que no haya una copia por app (mismo argu
 | `sedeInicial` | `Sede \| null` | no | sede de la sesión, si la app la conoce |
 | `avisoQueja` | `string` | no | texto del aviso de tratamiento de datos para quien se queja. Por omisión, un texto genérico (**pendiente el texto oficial**) |
 | `headers` | `() => Record<string,string>` | no | encabezados extra por llamada (p. ej. el token CSRF). Nunca el secreto de servicio: es del BFF |
+| `tiposHabilitados` | `TipoEvento[] \| null` | no | los tipos que Organización acepta en este ambiente (`GET <apiBase>/eventos/tipos` → `tipos`). Sin lista, el formulario ofrece los de la v1 (falla cerrado) |
+| `hayPqr` | `boolean` | no | la app ofrece «Registrar una PQR»: la queja deja de ofrecerse como evento |
+| `compacto` | `boolean` | no | solo `ReportarEvento`: el botón como ícono (sidebar colapsado) |
+| `v-model:abierto` | `boolean` | no | solo `ReportarEvento`: abrir o cerrar el panel desde fuera |
 
 `EventosDeMiProceso` recibe `apiBase`, `headers` y `mostrarOrden` (**apagado por omisión**: la orden no
 se muestra a menos que la app lo pida). Emite `abrir(id)` y `error`. `ReportarEvento` y
@@ -43,11 +50,27 @@ formulario, `cancelar`.
 
 ## Qué dice el formulario y qué viaja
 
-Campos: **tipo** (no conformidad / queja / oportunidad de mejora), **proceso**, **sede**, **¿qué
+Campos: **tipo** (ver «Vocabulario» abajo), **proceso**, **sede**, **¿qué
 pasó?** (texto libre), **fecha de ocurrencia**, **fecha en que te enteraste**, **¿llegó a alguien?**
 (sí / no / no sé), **seguridad del paciente** (sí / no) y, solo si hay sugerencia **y se confirma**, la
 **orden de servicio**. Si el tipo es **queja**: nombre de quien se queja, **un** medio de contacto
 (correo o teléfono) y el aviso, que hay que aceptar.
+
+### Vocabulario (plan PQR, 1.2)
+
+Tipos: `no_conformidad`, `oportunidad_mejora`, `evento_seguridad_paciente` (detrás de un interruptor de
+Organización) y `queja` (solo la v1). El formulario ofrece `tiposOfrecidos(tiposHabilitados, hayPqr)`:
+
+- sin `tiposHabilitados` (o con una lista **vacía**, que se lee como «el servidor no contestó»), los de la
+  v1 (`no_conformidad`, `queja`, `oportunidad_mejora`);
+- con la lista, solo lo que trae, y **sin `queja`** si el vocabulario nuevo está activo (la lista trae
+  `evento_seguridad_paciente`) o si la app ofrece «Registrar una PQR» (`hayPqr`): lo que dice alguien de
+  fuera del laboratorio es una PQR;
+- con `evento_seguridad_paciente` ofrecido, el «sí» de la pregunta de seguridad lo **propone** (D3): llega
+  seleccionado y quien reporta puede cambiarlo; un tipo elegido a mano se respeta, y un «no» con el tipo
+  propuesto lo devuelve a «sin elegir» y lo dice.
+
+`queja` sigue en `TipoEvento` y en `ETIQUETA_TIPO` porque las filas v1 la conservan.
 
 Reglas que el componente sostiene (no son opciones):
 
@@ -73,7 +96,8 @@ La orden de servicio viaja **solo en el cuerpo** de un reporte: nunca en una URL
 `ReporteEnvio`: `tipo` · `proceso_codigo` · `sede` · `descripcion` (1–4000) · `fecha_ocurrencia` ·
 `fecha_conocimiento` (ambas con zona) · `llego_a_alguien` (`si`/`no`/`no_se`) · `seguridad_paciente`
 (bool) · `pantalla_origen` (opcional) · `orden_servicio` (opcional, solo confirmada) · `contacto` (opcional, **solo si `tipo` es `queja`**: `{ nombre, medio: "correo"\|"telefono", contacto, aviso_aceptado: true }`; con otro tipo, 422 sobre el campo `contacto`). Cuerpo estricto:
-una llave desconocida es 422. Valores de `tipo`: `no_conformidad`, `queja`, `oportunidad_mejora`;
+una llave desconocida es 422. Valores de `tipo`: `no_conformidad`, `queja`, `oportunidad_mejora`,
+`evento_seguridad_paciente` (si el interruptor de Organización está encendido; si no, 422 sobre `tipo`);
 de `sede`: `oviedo`, `viva_palmas`, `domicilios`, `sabaneta`.
 
 El nombre del campo en `loc`/`campo` es el del cuerpo (`proceso_codigo`, `orden_servicio`, `contacto`, …); el formulario lo traduce a su control.
@@ -111,7 +135,9 @@ responde `201` con `pendiente_de_revision: true` y el componente lo dice.
 <EventosDeMiProceso api-base="/mi-app/api" @abrir="(id) => router.push(`/eventos/${id}`)" />
 ```
 
-`ReportarEvento` va en el **pie del sidebar**; `EventosDeMiProceso` en la página del proceso.
+`ReportarEvento` va en el **pie del sidebar**, pero **no lo montes a mano allí**: lo monta
+[`AccionesGlobales`](../acciones-globales/README.md), que define el lugar una vez para todas las apps.
+`EventosDeMiProceso` va en la página del proceso.
 Adopción: `scripts/sync-pharos-registry.sh --add components/ui/eventos/ReportarEvento.vue` (trae sus
 compañeros), `--add components/ui/eventos/EventosDeMiProceso.vue` y `--add lib/eventosApi.ts`.
 
