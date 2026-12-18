@@ -11,13 +11,19 @@
 //                   newer one, and the previous request is aborted (`signal`);
 //                 – the server may say there are more matches than it returned
 //                   (`{ items, more: true }`) → a "refine" footer, never a silent cap;
-//                 – before anything is typed it says what to do (`promptText`).
-// `leadingOption` pins one option above the list (e.g. «Todos»), in both modes.
+//                 – with `minChars` > 0, until that much is typed it says what to do
+//                   (`promptText`) and asks nothing. `minChars` 0 (default) keeps the
+//                   original behaviour: opening the list searches with an empty query.
+//               The query is what the PERSON typed (native `input` events); reka's own
+//               search-term resets on open/close/select never trigger a search.
+// `leadingOption` shows one option first (e.g. «Todos»). In async mode it stays pinned
+// above the results and the first RESULT is highlighted, so type + Enter picks the match;
+// in static mode it is filtered like any other item.
 // Empty / null `modelValue` is a first-class "nothing selected" state — there is
 // NO empty-string sentinel (the finance-lch NONE_* pain this primitive removes).
 import type { AcceptableValue } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { Check, ChevronsUpDown, Loader2, Search } from 'lucide-vue-next'
 import {
@@ -58,7 +64,9 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   searchPlaceholder?: string
   emptyText?: string
-  /** Async: shown before anything is typed. */
+  /** Async: characters needed before searching. 0 = also search on open with an empty query. */
+  minChars?: number
+  /** Async: shown while fewer than `minChars` characters are typed. */
   promptText?: string
   /** Async: shown when the search failed (never the empty text). */
   searchErrorText?: string
@@ -83,6 +91,7 @@ const props = withDefaults(defineProps<{
   searchErrorText: 'No pudimos buscar en este momento. Vuelve a intentarlo.',
   moreText: 'Hay más coincidencias: escribe más para afinar.',
   debounceMs: 300,
+  minChars: 0,
 })
 
 const emit = defineEmits<{ 'update:modelValue': [value: T | null] }>()
@@ -97,6 +106,7 @@ const queried = ref(false)
 let turn = 0
 let inFlight: AbortController | null = null
 const open = ref(false)
+const root = ref<{ highlightItem?: (value: AcceptableValue) => void } | null>(null)
 
 const sourceItems = computed<T[]>(() => (isAsync.value ? asyncItems.value : props.items))
 
@@ -132,17 +142,21 @@ const groups = computed(() => {
 
 const runSearch = useDebounceFn(async (query: string, mine: number) => {
   if (!props.searchFn || mine !== turn) return
-  inFlight?.abort()
   const controller = new AbortController()
   inFlight = controller
-  loading.value = true
-  searchFailed.value = false
   try {
     const answer = await props.searchFn(query, controller.signal)
     if (mine !== turn) return
     const page = Array.isArray(answer) ? { items: answer, more: false } : answer
-    asyncItems.value = page.items
-    more.value = !!page.more
+    const items = Array.isArray(page?.items) ? page.items : []
+    asyncItems.value = items
+    more.value = !!page?.more
+    searchFailed.value = false
+    // Highlight the first RESULT (not the pinned option), so Enter picks the match.
+    if (items.length) {
+      await nextTick()
+      if (mine === turn) root.value?.highlightItem?.(items[0] as AcceptableValue)
+    }
   }
   catch {
     if (mine !== turn) return
@@ -155,44 +169,97 @@ const runSearch = useDebounceFn(async (query: string, mine: number) => {
   }
 }, () => props.debounceMs)
 
-function onQuery(query: string) {
+function resetAsync() {
+  inFlight?.abort()
+  inFlight = null
+  queried.value = false
+  loading.value = false
+  searchFailed.value = false
+  more.value = false
+  asyncItems.value = []
+}
+
+function search(query: string) {
   if (!isAsync.value) return
   const mine = ++turn
-  // Opening the list echoes the chosen option's label as the search term: that is not a query.
-  if (!query.trim() || (props.modelValue != null && query === labelOf(props.modelValue))) {
-    // Nothing typed: no request, back to the prompt.
-    inFlight?.abort()
-    queried.value = false
-    loading.value = false
-    searchFailed.value = false
-    more.value = false
-    asyncItems.value = []
+  inFlight?.abort() // the previous answer is stale from this keystroke on
+  inFlight = null
+  if (query.trim().length < props.minChars) {
+    resetAsync() // not enough typed: no request, back to the prompt
     return
   }
   queried.value = true
+  loading.value = true // «Buscando…» during the debounce too: never «sin resultados» before asking
+  searchFailed.value = false
   void runSearch(query, mine)
 }
 
-// Focusing the field selects what it shows (the chosen option's label), so typing REPLACES it
-// instead of appending to it — «Todos» + «gluc» used to search «Todosgluc». A mouse focus is
-// followed by a click that would drop the selection and place the caret, so the first click
-// after focusing selects again; later clicks place the caret as usual.
-let selectOnClick = false
-function selectText(e: FocusEvent) {
-  const input = e.target as HTMLInputElement | null
-  selectOnClick = true
-  requestAnimationFrame(() => input?.select())
-}
-function onInputClick(e: MouseEvent) {
-  open.value = true
-  if (!selectOnClick) return
+// Only what the person types is a query (native input events). reka also rewrites the search
+// term on open/close/select (echoing the chosen label); those must not search.
+function onInput(e: Event) {
   selectOnClick = false
-  ;(e.target as HTMLInputElement | null)?.select()
+  search((e.target as HTMLInputElement).value)
 }
 
-const showPrompt = computed(() => isAsync.value && !queried.value && !loading.value)
+// Closing forgets the last query (reka clears the field back to the chosen label). Opening
+// with minChars 0 = the original behaviour: search with an empty query.
+watch(open, (isOpen) => {
+  if (!isAsync.value) return
+  if (!isOpen) {
+    turn++
+    resetAsync()
+  }
+  else if (props.minChars === 0) {
+    search('')
+  }
+})
+
+onBeforeUnmount(() => {
+  turn++
+  inFlight?.abort()
+})
+
+// Focusing the field selects what it shows (the chosen option's label), so typing REPLACES it
+// instead of appending to it — «Todos» + «gluc» used to search «Todosgluc». Selection happens
+// synchronously, never in a later frame that could swallow text typed meanwhile. A mouse focus
+// is followed by a click that would drop the selection, so that first click selects again,
+// unless the person already typed or left the field.
+let selectOnClick = false
+function onFocus(e: FocusEvent) {
+  ;(e.target as HTMLInputElement | null)?.select()
+  selectOnClick = true
+}
+function onInputClick(e: MouseEvent) {
+  if (!selectOnClick) return
+  selectOnClick = false
+  const input = e.target as HTMLInputElement | null
+  if (!input) return
+  input.select()
+  // Opening re-focuses the field a tick later (reka), and WebKit collapses the selection there.
+  // Select again after that, but ONLY while the field still shows what it showed on click: once
+  // a key has been typed the value differs and nothing is selected over the person's text.
+  const shown = input.value
+  const again = () => {
+    if (document.activeElement === input && input.value === shown) input.select()
+  }
+  void nextTick(again)
+  setTimeout(again, 0)
+  requestAnimationFrame(again)
+}
+
+const showPrompt = computed(() => isAsync.value && props.minChars > 0 && !queried.value && !loading.value)
 const showAsyncEmpty = computed(() =>
   isAsync.value && queried.value && !loading.value && !searchFailed.value && asyncItems.value.length === 0)
+
+// One live region, outside the listbox, always mounted: what screen readers hear.
+const liveMessage = computed(() => {
+  if (!isAsync.value || !open.value) return ''
+  if (loading.value) return 'Buscando…'
+  if (searchFailed.value) return props.searchErrorText
+  if (showAsyncEmpty.value) return props.emptyText
+  if (showPrompt.value) return props.promptText
+  return more.value ? props.moreText : ''
+})
 
 const hasError = computed(() => props.error === true || typeof props.error === 'string')
 const errorMessage = computed(() => (typeof props.error === 'string' ? props.error : ''))
@@ -206,11 +273,13 @@ const model = computed<AcceptableValue>({
 <template>
   <div :class="cn('w-full', props.class)">
     <ComboboxRoot
+      ref="root"
       v-model="model"
       v-model:open="open"
       :by="equality"
       :ignore-filter="isAsync"
       :disabled="disabled"
+      :open-on-click="isAsync"
       reset-search-term-on-blur
       class="relative w-full"
     >
@@ -230,8 +299,9 @@ const model = computed<AcceptableValue>({
           :aria-invalid="hasError || undefined"
           autocomplete="off"
           class="flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed"
-          @update:model-value="onQuery"
-          @focus="selectText"
+          @input="onInput"
+          @focus="onFocus"
+          @blur="selectOnClick = false"
           @click="onInputClick"
         />
         <Loader2 v-if="loading" class="size-4 shrink-0 animate-spin opacity-50" />
@@ -257,10 +327,10 @@ const model = computed<AcceptableValue>({
 
             <!-- async: before typing, failure, no results (never confused) -->
             <p v-if="showPrompt" class="py-3 text-center text-sm text-muted-foreground">{{ promptText }}</p>
-            <p v-else-if="searchFailed" role="status" class="py-3 text-center text-sm text-destructive">
+            <p v-else-if="searchFailed" class="py-3 text-center text-sm text-destructive">
               {{ searchErrorText }}
             </p>
-            <p v-else-if="showAsyncEmpty" role="status" class="py-3 text-center text-sm text-muted-foreground">
+            <p v-else-if="showAsyncEmpty" class="py-3 text-center text-sm text-muted-foreground">
               <slot name="empty">{{ emptyText }}</slot>
             </p>
 
@@ -326,6 +396,7 @@ const model = computed<AcceptableValue>({
       </ComboboxPortal>
     </ComboboxRoot>
 
+    <span class="sr-only" role="status" aria-live="polite">{{ liveMessage }}</span>
     <p v-if="errorMessage" class="mt-1 text-xs text-destructive">{{ errorMessage }}</p>
   </div>
 </template>
