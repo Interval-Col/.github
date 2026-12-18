@@ -198,8 +198,12 @@ function search(query: string) {
 
 // Only what the person types is a query (native input events). reka also rewrites the search
 // term on open/close/select (echoing the chosen label); those must not search.
+// Typing into a CLOSED field also opens it (reka opens on that same input event), and the
+// open watcher runs after this handler: it must not replace the typed query with an empty one.
+let typedSinceOpen = false
 function onInput(e: Event) {
   selectOnClick = false
+  typedSinceOpen = true
   search((e.target as HTMLInputElement).value)
 }
 
@@ -209,9 +213,10 @@ watch(open, (isOpen) => {
   if (!isAsync.value) return
   if (!isOpen) {
     turn++
+    typedSinceOpen = false
     resetAsync()
   }
-  else if (props.minChars === 0) {
+  else if (props.minChars === 0 && !typedSinceOpen) {
     search('')
   }
 })
