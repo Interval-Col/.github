@@ -45,6 +45,8 @@ import { cn } from '@/lib/utils'
 const props = withDefaults(defineProps<{
   /** Selected value (the item itself). `null` = nothing selected. */
   modelValue?: T | null
+  /** Id for the text field, so a `<label for>` reaches it. */
+  id?: string
   /** Static options — reka-ui filters these client-side as you type. */
   items?: T[]
   /**
@@ -266,7 +268,12 @@ const errorMessage = computed(() => (typeof props.error === 'string' ? props.err
 
 const model = computed<AcceptableValue>({
   get: () => (props.modelValue ?? null) as AcceptableValue,
-  set: v => emit('update:modelValue', (v ?? null) as T | null),
+  // reka toggles: picking the option that is already chosen emits nothing-selected. In a single
+  // select that would silently clear the choice (e.g. type its code again + Enter), so ignore it.
+  set: (v) => {
+    if (v == null && props.modelValue != null) return
+    emit('update:modelValue', (v ?? null) as T | null)
+  },
 })
 </script>
 
@@ -293,6 +300,7 @@ const model = computed<AcceptableValue>({
       >
         <Search class="size-4 shrink-0 opacity-50" />
         <ComboboxInput
+          :id="id"
           :display-value="(v) => labelOf(v as T)"
           :placeholder="searchPlaceholder ?? placeholder"
           :aria-required="required || undefined"
