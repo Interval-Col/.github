@@ -44,6 +44,20 @@ capability):
 <RoleCapabilityMatrix :api="admin" :locked-roles="['audit', 'platform_owner']" />
 ```
 
+### Optional toolbar (all defaults = unchanged behaviour)
+
+For an app that wants its own one-line bar (search, role filter, «Agregar» /
+«Crear rol» in a Popover) instead of the built-in form above the table, no fork:
+
+| Component | Prop / slot | Default | Effect |
+|---|---|---|---|
+| both | `showCreateForm` | `true` | `false` hides the built-in create form |
+| both | `toolbar` slot | empty | rendered above the list; scope = `form` (v-model-able fields), `add` / `create`, `can-add` / `can-create`, `count`, `total` (+ `role-options` on `UsersRoleTable`; `creating`, `custom-roles-enabled` on `RoleCapabilityMatrix`). `createRole` is a no-op unless `customRolesEnabled`; `add` rejects a role not in `roleOptions` |
+| `UsersRoleTable` | `filterText`, `roleFilter` | `''`, `[]` | filters rows by username/notes and by role |
+| `RoleCapabilityMatrix` | `filterText` | `''` | filters the listed roles by name/label |
+
+`add` / `createRole` / `reload` are also exposed via template ref.
+
 ## Adoption
 
 1. `scripts/sync-pharos-registry.sh <app-fe-dir> [repo-root]` — copies the

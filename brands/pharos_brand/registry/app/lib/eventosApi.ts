@@ -45,7 +45,7 @@ export class ErrorEventosApi extends Error {
 /** Valida y normaliza la base: ruta relativa, sin esquema, sin `//`, sin `..`, sin barra final. */
 export function normalizarBase(base: string): string {
   const limpia = base.trim().replace(/\/+$/, '')
-  if (!/^\/[A-Za-z0-9._~/-]*$/.test(limpia) || limpia.startsWith('//') || limpia.split('/').includes('..')) {
+  if (!/^\/[A-Za-z0-9._~/-]*$/.test(limpia) || limpia.charAt(1) === '/' || limpia.split('/').includes('..')) {
     throw new Error('apiBase debe ser una ruta relativa de la propia app (empieza con «/», sin host).')
   }
   return limpia
