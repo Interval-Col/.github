@@ -284,7 +284,7 @@ const campo = 'h-9 w-full rounded-md border border-input bg-background px-2 text
         <p v-if="marcado('autoriza')" id="pg-pqr-err-autoriza" class="text-xs text-status-error">{{ errorDe('autoriza') }}</p>
         <label v-if="f.autoriza" class="flex items-center gap-2"><input v-model="f.representante" type="checkbox" :aria-invalid="marcado('representante')" :aria-describedby="descrito('representante')" data-pg-campo="representante"> {{ TEXTOS_PQR.representante }}</label>
         <p v-if="marcado('representante')" id="pg-pqr-err-representante" class="text-xs text-status-error">{{ errorDe('representante') }}</p>
-        <p v-else role="status" class="rounded-md border border-status-warning bg-status-warning-bg px-3 py-2 text-xs" data-pg-pqr-sin-contacto>
+        <p v-else-if="!f.autoriza" role="status" class="rounded-md border border-status-warning bg-status-warning-bg px-3 py-2 text-xs" data-pg-pqr-sin-contacto>
           {{ TEXTOS_PQR.sinAutorizacion }}
         </p>
       </section>

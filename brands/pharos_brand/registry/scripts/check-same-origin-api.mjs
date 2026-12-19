@@ -39,6 +39,7 @@
  *     "coercers":     ["miCoercionador"],        // se suman a los coercionadores cerrados
  *     "deployFiles":  ["docker-compose.deploy.yml", ".github/workflows/ci-cd.yml"], // monorepo
  *     "externalKeys": [{ "key": "webSocketUrl", "reason": "…≥15 caracteres…" }],
+ *     "publicUrls":   [{ "key": "siteUrl", "value": "https://lch.co", "reason": "…" }], // URL visible que NO es una llamada
  *     "linkFiles":    [{ "file": "app/utils/referencias.ts", "reason": "…" }], // listas de enlaces (datos)
  *     "allow":        [{ "file": "app/x.ts", "match": "https://host.example/ruta", "reason": "…" }]
  *   }
@@ -46,6 +47,11 @@
  *   · Navegación (decisión 2026-12-13): en un .vue, `href` de <a> y `href`/`to` de NuxtLink/RouterLink con
  *     un literal estático no se marcan; `src`, `action`, `:href` calculado y todo <script> sí.
  *   · `linkFiles`: archivos .ts que son LISTAS de enlaces (datos); sin llamadas de red en ellos.
+ *   · `publicUrls`: una `NUXT_PUBLIC_*`/clave pública con un valor absoluto VISIBLE que no se llama desde el
+ *     navegador (p. ej. la URL canónica del sitio para metadatos). Se compara clave EXACTA + valor EXACTO;
+ *     si cualquiera cambia, vuelve a fallar. La excepción huérfana falla.
+ *   · Exención incorporada: `app/lib/mapa.ts` arma `pmtiles://${o.url}` (esquema del protocolo de MapLibre
+ *     sobre una URL same-origin); sólo esa plantilla exacta en ese archivo del registry.
  *   · `externalKeys` sólo exime «el valor viene de una variable», nunca un literal absoluto visible.
  *   · Toda excepción que ya no se use FALLA, para que las listas no se pudran.
  */
@@ -121,7 +127,9 @@ function tokeniza(texto, html = false) {
 }
 /** Igual que `limpio` pero con el interior de las cadenas en `_`: para leer ESTRUCTURA. */
 function enmascara(limpio, cadenas) {
-  const a = [...limpio]
+  // Por unidades UTF-16, como `ini`/`fin`: `[...limpio]` junta los pares sustitutos (un emoji)
+  // en un solo elemento y corre la máscara de todo lo que sigue.
+  const a = limpio.split('')
   for (const { ini, fin } of cadenas) for (let k = ini + 1; k < fin - 1; k++) if (a[k] !== '\n') a[k] = '\u2588'
   return a.join('')
 }
@@ -208,6 +216,29 @@ function esNavegacion(crudo, c, rangosFuera) {
   const valor = c.texto.slice(1, -1)
   return /^\s*(['"`])[^'"`$\\]*\1\s*$/.test(valor)
 }
+const PUBLICAS = []
+for (const [i, e] of (usuario.publicUrls ?? []).entries()) {
+  if (!e || typeof e.key !== 'string' || !e.key || typeof e.value !== 'string' || !absoluta(e.value) || !parsea(e.value)?.hostname || !motivoOk(e.reason)) {
+    fallos.push(`.same-origin.json  publicUrls[${i}] inválida: pide \`key\`, un \`value\` que sea una URL absoluta con host y un \`reason\` de verdad (≥ 15 caracteres).`)
+    continue
+  }
+  // Una URL visible exenta NO puede ser una base de API: ni por nombre, ni por ser una clave vigilada,
+  // ni con esquema de socket (`wss:`).
+  const hoja = e.key.split('.').pop()
+  const envDe = k => `NUXT_PUBLIC_${k.split('.').map(p => p.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()).join('_')}`
+  const esBase = CLAVES.some(k => k === e.key || k === hoja || envDe(k) === e.key || envDe(k) === envDe(e.key)) || /(?:Base|ApiUrl|ApiBase)$/.test(hoja)
+  if (esBase || !/^https?:/i.test(e.value)) {
+    fallos.push(`.same-origin.json  publicUrls[${i}] «${e.key}» no puede eximirse: una base de API (clave vigilada o que termina en Base/ApiUrl/ApiBase) o un valor que no sea http(s) sí es una llamada (RFC 0013).`)
+    continue
+  }
+  PUBLICAS.push({ ...e, usada: false })
+}
+/** ¿Está exceptuado este valor visible para esta clave? Clave exacta (ruta, nombre o env) + valor exacto. */
+function publicaPermitida(claves, valor) {
+  const e = PUBLICAS.find(x => claves.includes(x.key) && x.value === valor)
+  if (e) e.usada = true
+  return Boolean(e)
+}
 const EXTERNAS = new Map()
 for (const [i, e] of (usuario.externalKeys ?? []).entries()) {
   if (!e || typeof e.key !== 'string' || !motivoOk(e.reason)) {
@@ -229,7 +260,14 @@ function revisaUrls(rel, cadenas, linea, clave = '', texto = '', exime = null) {
     // Esquema + host armados por concatenación: la cadena termina en `://` o `//`.
     const fin = c.texto.match(FIN_ABS)
     // `v.startsWith('//')` es una GUARDA contra URLs de protocolo relativo, no una URL armada.
-    const guarda = /\.(?:startsWith|endsWith|includes|indexOf)\(\s*$/.test(texto.slice(Math.max(0, c.ini - 24), c.ini))
+    // Lo mismo si es argumento de `replace`/`slice`/`split`/`includes`…, o un operando de `===`/`!==`.
+    const antes = texto.slice(Math.max(0, c.ini - 24), c.ini)
+    const despues = texto.slice(c.fin, c.fin + 16)
+    // Una cadena pegada a un `+` (antes o después) se está CONCATENANDO: nunca es guarda.
+    const pegada = /\+\s*$/.test(antes) || /^\s*\+/.test(despues)
+    const guarda = !pegada && (
+      (/\.(?:startsWith|endsWith|includes|indexOf|lastIndexOf|replace|replaceAll|slice|split)\(\s*$/.test(antes) && /^\s*(?:,|\)(?!\s*\+))/.test(despues))
+      || /(?:===|!==|==|!=)\s*$/.test(antes) || /^\s*(?:===|!==|==|!=)/.test(despues))
     if (fin && !guarda) {
       fallos.push(`${rel}:${linea(c, { index: fin.index })}  ${clave ? `\`${clave}\`: ` : ''}cadena que termina en «${fin[0]}» — arma una URL absoluta por concatenación y saca al navegador de su origen (RFC 0013).`)
     }
@@ -382,13 +420,14 @@ let hayClaveBase = false
 for (const e of publicas) {
   if (SSO_CLAVES.has(e.clave)) continue
   const total = resuelve(e.expr)
-  const { cadenas } = tokeniza(total)
+  const { limpio: totalLimpio, cadenas } = tokeniza(total)
   const porNombre = /(?:Url|URL|Base)$/.test(e.clave) || CLAVES.some(k => claveRe(k).test(e.clave))
   const abs = cadenas.some(c => [...c.texto.matchAll(URL_ABS)].some(u => !esUrlSso(u[0]) && !noEsRed(u[0])))
   if (CLAVES.includes(e.clave)) hayClaveBase = true
   if (!porNombre && !abs) continue
   vigiladas.set(e.ruta, e)
-  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta, total)
+  const eximePub = c => publicaPermitida([e.ruta], c.texto.slice(1, -1))
+  revisaUrls(nombreCfg, cadenas, (c, m) => lineaDe(cfg, e.pos) + lineaDe(total, c.ini + m.index) - 1, e.ruta, totalLimpio, eximePub)
   validaExpr(total, e)
 }
 if (!hayClaveBase) {
@@ -438,7 +477,15 @@ function recorre(dir) {
       const fuera = [...crudo.matchAll(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/g)].map(r => [r.index, r.index + r[0].length])
       exime = c => esNavegacion(crudo, c, fuera)
     }
-    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', crudo, exime)
+    // Una URL de `publicUrls` solo es un enlace/dato: si el archivo la lee Y llama a la red, puede ser una llamada.
+    if (PUBLICAS.length && RE_LLAMADAS.test(enmascara(limpio, cadenas))) {
+      for (const p of PUBLICAS) {
+        const ref = new RegExp(`public\\s*\\??\\.\\s*${p.key.split('.').map(esc).join('\\s*\\??\\.\\s*')}(?![\\w$])`)
+        if (ref.test(limpio)) fallos.push(`${rel}:${lineaDe(crudo, limpio.search(ref))}  lee \`public.${p.key}\` (exenta en \`publicUrls\`) en un archivo que llama a la red: puede ser una llamada con una URL absoluta (RFC 0013). Sepáralo en un archivo sin llamadas.`)
+      }
+    }
+    if (!exime && rel === 'app/lib/mapa.ts') exime = c => c.texto === '`pmtiles://${o.url}`'
+    revisaUrls(rel, cadenas, (c, m) => lineaDe(crudo, c.ini + m.index), '', limpio, exime)
   }
 }
 if (existsSync(join(RAIZ, 'app'))) recorre(join(RAIZ, 'app'))
@@ -521,6 +568,7 @@ for (const rel of archivosDespliegue()) {
       // Una URL absoluta VISIBLE (esquema o `//` al inicio, o `://` tras una variable) falla en
       // cualquier `NUXT_PUBLIC_*`, se llame como se llame la clave y venga o no de una variable.
       if (/^['"]?(?:(?:https?|wss?|pmtiles):)?\/\/\S/i.test(token) || token.includes('://')) {
+        if (publicaPermitida([envName, ...(e ? [e.ruta] : [])], token.replace(/^(['"])([\s\S]*)\1$/, '$2'))) continue
         fallos.push(`${donde}  ${envName} se despliega con una URL ABSOLUTA visible («${token.slice(0, 60)}»). El navegador saldría del origen (RFC 0013); \`externalKeys\` no exime un valor absoluto.`)
         continue
       }
@@ -545,6 +593,7 @@ termina()
 function termina() {
   for (const e of ALLOW.filter(x => !x.usada)) fallos.push(`.same-origin.json  la excepción «${e.file}» / «${e.match}» ya no coincide con nada — bórrala.`)
   for (const e of LINKFILES.filter(x => !x.usada)) fallos.push(`.same-origin.json  \`linkFiles\` «${e.file}» no existe o ya no se revisa — bórrala.`)
+  for (const e of PUBLICAS.filter(x => !x.usada)) fallos.push(`.same-origin.json  \`publicUrls\` «${e.key}» = «${e.value}» ya no coincide con ningún valor visible — bórrala o corrígela.`)
   for (const [k, e] of EXTERNAS) if (!e.usada) fallos.push(`.same-origin.json  \`externalKeys\` «${k}» ya no se fija desde una variable en el despliegue — bórrala.`)
 
   if (fallos.length) {
