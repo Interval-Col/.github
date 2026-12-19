@@ -38,7 +38,12 @@ controles con dos verbos: «Filtrar» y «Buscar».
   por varias claves; cada opción dice por qué coincidió. Ancho fijo (`anchoClase`).
 - **`components/ui/identidad-paciente/`** + **`lib/busqueda/identidad.ts`** — la identidad mínima
   del paciente en una línea (D24): nombre · documento · nacimiento · edad · orden (si aplica).
-  Props `paciente`, `revelado`, `orden`, `tono`.
+  Props `paciente`, `revelado`, `clave`, `orden`, `tono`.
+- **`composables/useIdlePrivacy.ts`** + **`composables/useRevelado.ts`** — tapar por inactividad,
+  `blur` o pestaña oculta, y **revelar a uno con un clic**. La página crea una instancia y llama
+  `provideRevelado(privacidad)`; `IdentidadPaciente` con `clave` pone el token opaco y se revela
+  sola. `revelado` explícito gana; sin contexto va tapada. El clic sólo revela en modo estricto
+  (`revelarConActividad: false`).
 - **`lib/busqueda/`** — tipos, plegado, llave de nombre (porte exacto de `name_key()` de lab-qc),
   enmascarado, tipos de documento, estados, textos con «tú», examen por claves.
 

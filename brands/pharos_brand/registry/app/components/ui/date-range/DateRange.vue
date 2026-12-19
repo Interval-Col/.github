@@ -18,6 +18,9 @@ const props = defineProps<{
 }>()
 
 const modelo = defineModel<RangoFechas>({ default: () => ({ desde: null, hasta: null }) })
+// El último atajo oprimido: sólo desempata cuando las fechas son de dos atajos (el 1.º del mes,
+// «Hoy» y «Este mes»). Opcional: quien no lo enlaza no pierde nada.
+const elegido = defineModel<Atajo | null>('atajo', { default: null })
 const emit = defineEmits<{ 'update:valido': [valido: boolean] }>()
 
 // El atajo marcado SALE de las fechas, no de qué botón se oprimió: si escribes a mano
@@ -29,14 +32,17 @@ const idDesde = `${uid}-desde`
 const idHasta = `${uid}-hasta`
 const idMensaje = `${uid}-mensaje`
 
-const activo = computed<Atajo | null>(() => detectar(modelo.value))
+const activo = computed<Atajo | null>(() => detectar(modelo.value, elegido.value))
 
 function elegir(a: Atajo) {
+  elegido.value = a
   if (a !== 'personalizado') modelo.value = rangoDe(a)
   else document.getElementById(idDesde)?.querySelector<HTMLElement>('[contenteditable], input, [role=spinbutton]')?.focus()
 }
 
 function editar(campo: 'desde' | 'hasta', valor: string | null) {
+  // Escribir fechas a mano: manda lo que digan las fechas.
+  elegido.value = null
   modelo.value = { ...modelo.value, [campo]: valor }
 }
 

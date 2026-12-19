@@ -10,6 +10,7 @@
 //    directly (the app localizes its nav model before handing it over).
 //  • No auth coupling: the user/footer block + sign-out are injected by the app
 //    via <slot name="user"/>; app-specific topbar extras via <slot name="topbar-end"/>.
+//    The shared global actions (AccionesGlobales) go in <slot name="acciones"/>, above the user.
 //  • Self-contained theme: the .dark class + localStorage('pharos-theme') + a
 //    Sun/Moon toggle. The ⌘K palette delegates its "toggle theme" action back here
 //    so the DOM/localStorage logic lives in ONE place.
@@ -304,6 +305,10 @@ onMounted(() => {
            (clipped to its own band, z-0). Sea-state follows the health beacon via
            <html data-status>. The crew stands on deck; the ribbon rides the swell. -->
       <SidebarFooter class="gap-0 border-t border-sidebar-border p-0">
+        <!-- Acciones globales (Reportar un evento, Registrar una PQR): el bloque compartido
+             `AccionesGlobales` del registry, montado una vez por la app. Ver
+             components/ui/acciones-globales/README.md. -->
+        <slot name="acciones" />
         <div class="p-2">
           <slot name="user" />
         </div>

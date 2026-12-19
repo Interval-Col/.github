@@ -48,7 +48,10 @@ on:
         description: JSON array of runner labels
         type: string
         required: false
-        default: '["self-hosted"]'
+        # Carril `checks`: pool persistente, sin secretos ni Docker (infrastructure#199,
+        # E2). Este job sólo lee el payload de la PR (sin checkout). Un llamador PÚBLICO
+        # sigue pasando '["ubuntu-latest"]'.
+        default: '["checks"]'
       enforce:
         description: fail the check when a non-exempt PR links no issue
         type: boolean
@@ -62,13 +65,14 @@ on:
 
 jobs:
   issue-link:
+    timeout-minutes: 15
     runs-on: ${{ fromJSON(inputs.runner) }}
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
     permissions:
       pull-requests: read
       issues: read
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           ENFORCE: ${{ inputs.enforce }}
           EXEMPT_LABEL: ${{ inputs.exempt-label }}

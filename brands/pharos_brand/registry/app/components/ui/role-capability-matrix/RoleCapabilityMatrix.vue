@@ -22,6 +22,12 @@
 //                          would hand the UI a button to break a governance
 //                          constraint it doesn't own.
 //
+//   • showCreateForm     — default true. false hides the built-in «Crear rol» form
+//                          so the app can render its own (e.g. in a Popover) in the
+//                          `toolbar` slot, which receives the same form state.
+//   • filterText         — optional filter over the roles listed (name/label).
+//                          Empty (default) = every role, nothing changes.
+//
 //   <RoleCapabilityMatrix :api="admin" :custom-roles-enabled="true" />
 //   <RoleCapabilityMatrix :api="admin" :locked-roles="['audit', 'platform_owner']" />
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -38,10 +44,14 @@ const props = withDefaults(defineProps<{
   adminRoleName?: string
   customRolesEnabled?: boolean
   lockedRoles?: string[]
+  showCreateForm?: boolean
+  filterText?: string
 }>(), {
   adminRoleName: 'admin',
   customRolesEnabled: false,
   lockedRoles: () => [],
+  showCreateForm: true,
+  filterText: '',
 })
 
 const capabilities = ref<PharosCapability[]>([])
@@ -52,6 +62,12 @@ const drafts = ref<Record<string, Set<string>>>({})
 const dirty = ref<Record<string, boolean>>({})
 const saving = ref<Record<string, boolean>>({})
 const loading = ref(false)
+// Optional role filter; empty `filterText` (default) returns `roles` untouched.
+const visibleRoles = computed(() => {
+  const q = props.filterText.trim().toLowerCase()
+  if (!q) return roles.value
+  return roles.value.filter(r => r.role.toLowerCase().includes(q) || r.label.toLowerCase().includes(q))
+})
 const error = ref<string | null>(null)
 const successMsg = ref<string | null>(null)
 
@@ -165,6 +181,7 @@ const newDesc = ref('')
 const creating = ref(false)
 
 async function createRole() {
+  if (!props.customRolesEnabled) return
   const name = newName.value.trim().toLowerCase()
   const label = newLabel.value.trim()
   if (!name || !label) return
@@ -243,7 +260,16 @@ async function removeRole(role: PharosRoleCapabilities) {
   }
 }
 
+// Same form state + action the built-in form uses, for a consumer-rendered form.
+const form = reactive({
+  get name() { return newName.value }, set name(v: string) { newName.value = v },
+  get label() { return newLabel.value }, set label(v: string) { newLabel.value = v },
+  get description() { return newDesc.value }, set description(v: string) { newDesc.value = v },
+})
+const canCreate = computed(() => !!newName.value.trim() && !!newLabel.value.trim() && !creating.value)
+
 onMounted(load)
+defineExpose({ createRole, reload: load })
 </script>
 
 <template>
@@ -254,9 +280,13 @@ onMounted(load)
       permisos se aplican al guardar.
     </p>
 
+    <!-- Optional: the app's own one-line bar (filter, «Crear rol» in a Popover…).
+         Empty by default. -->
+    <slot name="toolbar" :form="form" :can-create="canCreate" :creating="creating" :create="createRole" :custom-roles-enabled="customRolesEnabled" :count="visibleRoles.length" :total="roles.length" />
+
     <!-- Crear rol personalizado -->
     <section
-      v-if="customRolesEnabled"
+      v-if="customRolesEnabled && showCreateForm"
       class="bg-card rounded-md p-6 shadow-sm mb-6 border border-border"
     >
       <h2 class="text-lg font-semibold text-foreground mb-1">Crear rol</h2>
@@ -288,9 +318,11 @@ onMounted(load)
     <div v-if="error" class="px-4 py-3 rounded-md mb-4 text-sm bg-status-error-bg text-status-error">{{ error }}</div>
     <div v-if="successMsg" class="px-4 py-3 rounded-md mb-4 text-sm bg-status-success-bg text-status-success">{{ successMsg }}</div>
 
+    <div v-if="filterText.trim() && roles.length > 0 && visibleRoles.length === 0" class="px-4 py-3 rounded-md mb-4 text-sm">Ningún rol coincide con el filtro.</div>
+
     <!-- Un desplegable por rol; dentro, un desplegable por grupo de permisos. -->
     <Collapsible
-      v-for="role in roles"
+      v-for="role in visibleRoles"
       :key="role.role"
       v-model:open="roleOpen[role.role]"
       class="mb-4 rounded-lg border border-border bg-card shadow-sm"

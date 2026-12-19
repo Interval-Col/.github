@@ -42,6 +42,7 @@ on:
       - ".github/workflows/pharos-registry-lint.yml"
       - "scripts/test_mapa_lib.mjs"
       - "scripts/test_eventos_registry.mjs"
+      - "scripts/test_same_origin_gate.mjs"
   push:
     branches: [main]
     paths:
@@ -49,9 +50,16 @@ on:
       - ".github/workflows/pharos-registry-lint.yml"
       - "scripts/test_mapa_lib.mjs"
       - "scripts/test_eventos_registry.mjs"
+      - "scripts/test_same_origin_gate.mjs"
 
 permissions:
   contents: read
+
+concurrency:
+  # Un push nuevo a un PR cancela la corrida vieja de ESE PR. Lo demás (push a
+  # develop/main, dispatch) recibe un grupo único y nunca se cancela (infrastructure#224).
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   registry-lint:
@@ -81,6 +89,13 @@ jobs:
       # PÚBLICO (nada interno en el componente ni en su README) y la mitad pura del cliente.
       - name: Pruebas del componente de eventos (copy en «tú», superficie pública, cliente)
         run: node --test scripts/test_eventos_registry.mjs
+      # Portón same-origin (RFC 0013): apps de juguete en un directorio temporal.
+      - name: Pruebas del portón same-origin
+        run: node --test scripts/test_same_origin_gate.mjs
+      # El propio código del registry cumple el portón: nada de URLs absolutas en `registry/app/`.
+      - name: Portón same-origin sobre registry/app
+        working-directory: brands/pharos_brand/registry
+        run: node scripts/check-same-origin-api.mjs --solo-codigo=app
       - name: Correr los gates sobre el registry
         working-directory: brands/pharos_brand/registry
         run: |
