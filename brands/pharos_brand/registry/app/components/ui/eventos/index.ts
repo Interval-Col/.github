@@ -8,7 +8,10 @@ export {
   LLEGO_A_ALGUIEN,
   SEDES,
   TEXTOS,
+  TIPO_SEGURIDAD,
   TIPOS_EVENTO,
+  TIPOS_V1,
+  tiposOfrecidos,
 } from './types'
 export type {
   CausaDeError,

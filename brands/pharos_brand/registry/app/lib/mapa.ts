@@ -190,7 +190,8 @@ export const CLAVES_ROTULO = ['city_label', 'subplace_label', 'state_label', 'co
  * with the tokens the labels follow the theme: near black in light, near white in dark.
  */
 export function rotulosLegibles<T extends object>(sabor: T, texto: string, halo: string): T {
-  const s: Record<string, unknown> = { ...sabor }
+  // A flavour is a plain string map; T only keeps the caller's own type on the way out.
+  const s = { ...sabor } as unknown as Record<string, unknown>
   for (const k of CLAVES_ROTULO) {
     s[k] = texto
     // `country_label` has no halo key of its own (the flavour reuses `earth`): never invent one.

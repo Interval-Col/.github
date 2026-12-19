@@ -30,6 +30,7 @@ doc is the detailed reference.
 | Build / promote model | **Build once on `develop`, promote SAME image to prod** — never rebuild per environment (see §"Build-once-promote") |
 | Image tagging | Built with `<commit-sha>`; retagged `v1.2.3` on promote; deploys ideally pin by `sha256` digest |
 | Release tag on `main` | **Semver** (`v1.2.3`) + GitHub Release per deploy |
+| Not ready for prod | Ships to `develop` **behind a flag off in prod**, owned by its author; `promote-gate` warns on the promote PR, never blocks (see §"Lo que no está listo entra apagado") |
 | Hotfix flow | `hotfix/*` off `main` → PR to `main` → merge `main` forward into `develop` |
 | Stale branch policy | Warn @30d (label `stale`) / archive + close @90d (label `stale-archived`) — `actions/stale` re-comments naturally as the close window advances; no separate 60-day ping |
 | CODEOWNERS | Required per repo |
@@ -208,9 +209,10 @@ When a piece of work leaves PRs open across repos, do **not** chain
 `gh pr merge … && gh pr merge …`. That works only when nothing goes
 wrong, and four things routinely do:
 
-- **The branch goes stale.** Merging one PR leaves the others in that
-  repo `BEHIND`, and with *require branches to be up to date* the next
-  merge is rejected outright.
+- **The branch goes stale.** On a base that requires up-to-date
+  branches (`main`, and any `develop` that kept the rule), merging one
+  PR leaves the others in that repo `BEHIND` and the next merge is
+  rejected outright.
 - **The state has not settled.** After a merge GitHub takes seconds to
   recompute the other PRs in that repo; reading it immediately returns
   the **stale** value, so the stale branch above goes unnoticed.
@@ -233,6 +235,13 @@ merge-path biuman-lis#134 finance-lch#232 finance-lch#233^#232 public-web#141
 PRs in the same repo serialise automatically, in the order given; `^`
 declares a dependency **across** repos. Start with `--dry-run`: it
 prints the batches and the classification without touching anything.
+
+With `--lote`, the PRs of each repo are combined on a temporary branch
+and CI runs **once** on the combination; if it is green they merge one
+after another, with no branch updates in between. It only groups PRs on
+a base that does not require up-to-date branches, and it stops if
+someone else merges on that base mid-batch. `--solo-verificar` runs the
+check without merging.
 Install and full reference: `operations/scripts/README.md`.
 
 ---
@@ -293,12 +302,27 @@ has the key-management workflow in place.
 | Require a pull request before merging | ❌ (direct push allowed) |
 | Require status checks to pass before merging | ✅ |
 | Required status checks | same set as `main` |
+| Require branches to be up to date before merging | ❌ (see below) |
 | Allow force pushes | ❌ (never) |
 | Allow deletions | ❌ |
 
 A direct push to `develop` still needs CI to pass — GitHub enforces
 this when "Require status checks" is on regardless of whether a PR
 was used.
+
+**Why `develop` does not require up-to-date branches.** With it on,
+every merge leaves the next PR in that repo behind, and that PR has to
+re-run its whole CI before it can merge: a batch of PRs merges one CI
+run at a time. What the rule protects against — two PRs that are green
+on their own but break once combined — is covered here in two other
+ways: the CI that runs on every push to `develop`, and `merge-path
+--lote`, which runs CI once on the combination before merging a batch
+(see [Merging several related PRs](#merging-several-related-prs--merge-path)).
+`main` keeps the rule: it is the last gate before production.
+
+> ⚠️ A repo whose push to `develop` does **not** run lint and tests, or
+> whose `develop` applies schema changes on push, keeps the rule on
+> `develop` too until that changes.
 
 ### Feature branches
 
@@ -346,6 +370,38 @@ jobs:
 
 Repos **without** a `develop` branch (docs-only) skip the guard — they have no
 escalator; their rails are `enforce_admins` + `gitleaks` + PR-required.
+
+### Lo que no está listo entra apagado — y el promote avisa
+
+El promote se lleva **todo** `develop` a producción: no hay forma de sacar solo lo de una
+persona. Por eso la responsabilidad de que algo no salga antes de tiempo es de **quien lo
+hizo**, y nunca se resuelve frenando el promote, porque eso frena también a quien sí
+necesita desplegar.
+
+**La regla.** Toda funcionalidad nueva o cambio de comportamiento que todavía no puede
+salir entra a `develop` **detrás de una bandera apagada en producción** y se enciende con
+configuración, no con un promote. Así cualquiera puede promover cuando lo necesita, con
+confianza.
+
+- **No llevan bandera** los arreglos, la documentación, los refactors ni CI. Si no están
+  listos, no se mergean a `develop`.
+- **Las migraciones no se apagan:** solo agregan (expand/contract), para que la imagen
+  anterior siga funcionando con el esquema nuevo.
+- La bandera tiene dueño y fecha. Cuando ya quedó encendida en producción, se retira en un
+  PR propio.
+
+**El aviso.** El check `promote-gate`
+([reutilizable](.github/workflows/promote-gate.yml)) le dice al PR `develop → main` qué se
+lleva que alguien marcó como no listo, y por defecto **no bloquea**:
+
+- un PR mergeado con la etiqueta `bloquea-promote` que está en `develop` y no en `main`;
+- una casilla sin marcar (`- [ ]`) en la sección «Antes de mergear» del cuerpo del PR de
+  promote.
+
+Quien hizo el cambio pone la etiqueta, o quien lo mergea a `develop` si sabe que tiene una
+condición pendiente. Cuando lo marcado ya está apagado detrás de su bandera o ya está listo,
+se quita la etiqueta y se marca la casilla. Si un PR etiquetado se revirtió en `develop`,
+también se le quita la etiqueta.
 
 ---
 

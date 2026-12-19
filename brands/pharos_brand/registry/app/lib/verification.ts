@@ -99,7 +99,7 @@ export const VERIFICATION_STATES: Record<VerificationState, StateMeta> = {
   },
   'no-conforme': {
     label: 'No conforme · no liberada',
-    leyenda: 'No la use como fuente para decisiones clínicas.',
+    leyenda: 'No la uses como fuente para decisiones clínicas.',
     icon: 'ban',
     renders: true,
   },
@@ -138,10 +138,10 @@ export type VerificationDensity = typeof VERIFICATION_DENSITIES[number]['id']
  * Registro de color EFECTIVO de un estado.
  *
  * `no-conforme` rompe el registro escogido por la app y va **siempre** en la tinta de
- * error (German, 2026-08-13). Su mensaje —«no la use como fuente para decisiones
+ * error (German, 2026-08-13). Su mensaje —«no la uses como fuente para decisiones
  * clínicas»— es alarma clínica, no nota meta: es el único de los tres estados donde
- * chocar con el rojo de resultados es aceptable, porque lo que dice es «pare», no
- * «tenga en cuenta». Los otros dos sí siguen el registro, y esa diferencia hace que
+ * chocar con el rojo de resultados es aceptable, porque lo que dice es «para», no
+ * «ten en cuenta». Los otros dos sí siguen el registro, y esa diferencia hace que
  * la escalada se lea sin tener que leerla.
  */
 export function toneFor(estado: VerificationState, tone: VerificationTone): VerificationTone {
