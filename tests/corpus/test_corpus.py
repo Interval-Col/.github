@@ -294,6 +294,49 @@ class BuildTest(unittest.TestCase):
         with self.assertRaisesRegex(kb_index.KbError, "unknown key"):
             self.build()
 
+    def _aparte(self, text: str) -> None:
+        (self.root / "verificacion.yml").write_text(text, encoding="utf-8")
+
+    def test_questions_outside_the_article_add_up_and_leave_its_hash_alone(self):
+        self.write("guias/a.md", "verificacion:\n  - pregunta: dentro\n")
+        before = self.build()["articles"][0]
+        self._aparte("verificacion:\n  - documento: guias/a\n    pregunta: fuera\n"
+                     "    debe-decir: 5 minutos\n")
+        after = self.build()["articles"][0]
+        self.assertEqual([q["pregunta"] for q in after["verificacion"]], ["dentro", "fuera"])
+        self.assertEqual(after["verificacion"][1],
+                         {"pregunta": "fuera", "debe_citar": "guias/a", "debe_decir": "5 minutos"})
+        self.assertEqual({**after, "verificacion": None}, {**before, "verificacion": None})
+
+    def test_a_question_for_an_unknown_document_fails_the_build(self):
+        self.write("guias/a.md", "title: A\n")
+        self._aparte("verificacion:\n  - documento: guias/no-existe\n    pregunta: x\n")
+        with self.assertRaisesRegex(kb_index.KbError, "guias/no-existe"):
+            self.build()
+
+    def test_a_malformed_questions_file_fails_the_build(self):
+        self.write("guias/a.md", "title: A\n")
+        for text in ("verificacion:\n  - pregunta: sin documento\n",
+                     "verificacion:\n  - documento: guias/a\n",
+                     "verificacion:\n  - documento: guias/a\n    pregunta: x\n    debe-responder: y\n",
+                     "verificacion:\n  - suelta\n",
+                     "preguntas:\n  - documento: guias/a\n    pregunta: x\n",
+                     "verificacion:\n",
+                     ""):
+            with self.subTest(text=text):
+                self._aparte(text)
+                with self.assertRaises(kb_index.KbError):
+                    self.build()
+
+    def test_questions_for_a_draft_left_out_warn_and_do_not_fail(self):
+        kb = {**_kb(), "vigente_only": ["comercial"]}
+        self.write("guias/a.md", "title: A\n")
+        self.write("comercial/b.md", "status: borrador\n")
+        self._aparte("verificacion:\n  - documento: comercial/b\n    pregunta: x\n")
+        index = self.build(kb)
+        self.assertEqual([a["slug"] for a in index["articles"]], ["guias/a"])
+        self.assertTrue(any("comercial/b" in w for w in self.warnings))
+
     def test_content_hash_follows_the_body(self):
         self.write("guias/a.md", "title: A\n", "Uno.\n")
         h1 = self.build()["articles"][0]["content_hash"]

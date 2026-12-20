@@ -44,6 +44,19 @@ What v5 adds, and why each piece exists:
           debe-decir: "5 por hora"
           debe-citar: [servicio-al-cliente/portal/ingreso, mesa-de-ayuda-ti/portal/ingreso]
 
+  The same questions can live OUTSIDE the article, in a `verificacion.yml` at the
+  KB's root, where each item also names its `documento` (the slug). That is the
+  place for a controlled document in force: its file only changes with a new signed
+  version (RFC 0041), and a question that tests Nerea is not part of what was signed.
+
+      verificacion:
+        - documento: protocolos/ejemplo
+          pregunta: "¿Cuánto dura el bloqueo del SSO?"
+          debe-decir: "5 minutos"
+
+  Both places add up. A `documento` that is not an article fails the build: a
+  question that silently attaches to nothing is a check that stopped checking.
+
 Layout and allowed audiences come from `corpus-registry.yml`, not from here, so
 a KB never carries its own copy of the rules.
 
@@ -71,6 +84,7 @@ from corpus_lib import AUDIENCES, ParseError, RegistryError, load_registry, pars
 
 VERSION = 5
 STATUS_PUBLICABLE = "vigente"
+VERIFICACION_FILE = "verificacion.yml"
 DEFAULT_REGISTRY = Path(__file__).resolve().parent.parent / "corpus-registry.yml"
 
 _FM = re.compile(r"^---[ \t]*\n(.*?)\n---[ \t]*\n?(.*)$", re.S)
@@ -176,8 +190,28 @@ def _allowed_default(audience: str, kb: dict, why: str) -> str:
     return audience
 
 
-def verificacion_of(meta: dict, slug: str) -> list[dict]:
-    raw = meta.get("verificacion")
+def load_verificacion(root: Path) -> dict[str, list[dict]]:
+    """Questions kept outside the articles, grouped by slug. No file ⇒ none."""
+    path = root / VERIFICACION_FILE
+    if not path.is_file():
+        return {}
+    try:
+        data = parse_yaml(path.read_text(encoding="utf-8").lstrip("\ufeff"), VERIFICACION_FILE)
+    except ParseError as exc:
+        raise KbError(str(exc)) from exc
+    if set(data) != {"verificacion"} or not isinstance(data["verificacion"], list):
+        raise KbError(f"{VERIFICACION_FILE}: expected one `verificacion:` list and nothing else")
+    out: dict[str, list[dict]] = {}
+    for i, item in enumerate(data["verificacion"], 1):
+        documento = item.get("documento") if isinstance(item, dict) else None
+        if not isinstance(documento, str) or not documento.strip():
+            raise KbError(f"{VERIFICACION_FILE} #{i}: `documento` (the article's slug) is required")
+        rest = {k: v for k, v in item.items() if k != "documento"}
+        out.setdefault(documento.strip(), []).append(rest)
+    return out
+
+
+def verificacion_of(raw, slug: str) -> list[dict]:
     if raw is None:
         return []
     if not isinstance(raw, list):
@@ -239,6 +273,13 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
     indexed = set(rels)
     problems: list[str] = []
     articles = []
+    try:
+        aparte = load_verificacion(root)
+    except KbError as exc:
+        problems.append(str(exc))
+        aparte = {}
+    for slug in sorted(aparte.keys() - {rel[:-3] for rel in rels}):
+        problems.append(f"{VERIFICACION_FILE}: `documento: {slug}` is not an article of {kb['id']}")
     solo_vigente = set(kb.get("vigente_only") or [])
     dejados = 0
     for rel in rels:
@@ -253,6 +294,9 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
             # article cannot talk itself out of the filter.
             if rel.split("/", 1)[0] in solo_vigente and status != STATUS_PUBLICABLE:
                 dejados += 1
+                if slug in aparte:
+                    warn(f"{VERIFICACION_FILE}: the questions for {slug} are idle — it is not "
+                         f"`{STATUS_PUBLICABLE}`, so it is not in the index.")
                 continue
             body_md = rewrite_links(body, rel, indexed, blob).strip()
             article = {
@@ -271,7 +315,8 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
                 "text": plain(body_md, 5000),
                 "body_md": body_md,
                 "headings": _HEADING.findall(body_md),
-                "verificacion": verificacion_of(meta, slug),
+                "verificacion": (verificacion_of(meta.get("verificacion"), slug)
+                                 + verificacion_of(aparte.get(slug), slug)),
             }
             # Controlled-document fields (lch-kb, ISO 15189): kept when present.
             for key in ("tipo", "codigo", "version"):
