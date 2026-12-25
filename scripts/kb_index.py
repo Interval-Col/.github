@@ -84,6 +84,7 @@ from corpus_lib import AUDIENCES, ParseError, RegistryError, load_registry, pars
 
 VERSION = 5
 STATUS_PUBLICABLE = "vigente"
+STATUS_RETIRADO = "obsoleto"
 VERIFICACION_FILE = "verificacion.yml"
 DEFAULT_REGISTRY = Path(__file__).resolve().parent.parent / "corpus-registry.yml"
 
@@ -282,6 +283,7 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
         problems.append(f"{VERIFICACION_FILE}: `documento: {slug}` is not an article of {kb['id']}")
     solo_vigente = set(kb.get("vigente_only") or [])
     dejados = 0
+    retirados = 0
     for rel in rels:
         slug = rel[:-3]
         try:
@@ -297,6 +299,13 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
                 if slug in aparte:
                     warn(f"{VERIFICACION_FILE}: the questions for {slug} are idle — it is not "
                          f"`{STATUS_PUBLICABLE}`, so it is not in the index.")
+                continue
+            # A retired document is never guidance: left out of every KB, whatever its root.
+            if status == STATUS_RETIRADO:
+                retirados += 1
+                if slug in aparte:
+                    warn(f"{VERIFICACION_FILE}: the questions for {slug} are idle — it is "
+                         f"`{STATUS_RETIRADO}`, so it is not in the index.")
                 continue
             body_md = rewrite_links(body, rel, indexed, blob).strip()
             article = {
@@ -336,6 +345,8 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
     if dejados:
         warn(f"{kb['id']}: {dejados} article(s) left out — not `{STATUS_PUBLICABLE}` under a "
              f"vigente_only root {sorted(solo_vigente)}")
+    if retirados:
+        warn(f"{kb['id']}: {retirados} article(s) left out — `{STATUS_RETIRADO}`")
     if problems:
         raise KbError("\n".join(f"- {p}" for p in problems))
     if not articles:
