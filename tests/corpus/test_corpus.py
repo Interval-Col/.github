@@ -169,6 +169,16 @@ class BuildTest(unittest.TestCase):
         self.assertIn("comercial/borrador", idx)  # other roots keep serving drafts
         self.assertTrue(any("1 article(s) left out" in w for w in self.warnings), self.warnings)
 
+    def test_a_retired_document_is_never_indexed(self):
+        # Under ANY root, and whatever audience it declares: a draft next to it still is.
+        self.write("guias/retirado.md", "title: R\nstatus: Obsoleto\naudience: publico\n")
+        self.write("guias/borrador.md", "title: B\nstatus: borrador\n")
+        self._aparte("verificacion:\n  - documento: guias/retirado\n    pregunta: x\n")
+        idx = self.by_slug(self.build())
+        self.assertEqual(list(idx), ["guias/borrador"])
+        self.assertTrue(any("`obsoleto`" in w and "1 article(s)" in w for w in self.warnings), self.warnings)
+        self.assertTrue(any("questions for guias/retirado are idle" in w for w in self.warnings))
+
     def test_the_real_registry_serves_cumplimiento_only_when_vigente(self):
         # gestion-documental plan 1.3 (W-R): synthetic articles, the REAL registry entry.
         kb = load_registry(REAL_REGISTRY)["kbs"]["lch-admin-kb"]
