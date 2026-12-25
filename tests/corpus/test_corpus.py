@@ -213,6 +213,13 @@ class BuildTest(unittest.TestCase):
         with self.assertRaisesRegex(kb_index.KbError, "not in D1"):
             self.build()
 
+    def test_an_audience_list_of_one_is_that_audience_and_two_fail(self):
+        self.write("guias/a.md", "title: A\nstatus: vigente\naudience: [staff]\n")
+        self.assertEqual([x["audience"] for x in self.build()["articles"]], ["staff"])
+        self.write("guias/a.md", "title: A\nstatus: vigente\naudience: [staff, ti]\n")
+        with self.assertRaisesRegex(kb_index.KbError, "not in D1"):
+            self.build()
+
     def test_audience_not_allowed_in_this_kb_fails(self):
         self.write("guias/a.md", "title: A\naudience: servicio-al-cliente\n")
         with self.assertRaisesRegex(kb_index.KbError, "not allowed in kb-a"):

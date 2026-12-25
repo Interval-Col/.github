@@ -158,7 +158,12 @@ def rewrite_links(body: str, src_rel: str, indexed: set[str], blob: str) -> str:
 
 
 def audience_of(meta: dict, area: str, kb: dict, status: str, slug: str, warn) -> str:
-    declared = _text(meta.get("audience")).lower()
+    raw = meta.get("audience")
+    # `[staff]` is how pharos-documentacion writes it, and a signed document cannot be edited to fix
+    # it. One value is one audience; two or more stay an error, since a document has only one.
+    if isinstance(raw, list) and len(raw) == 1:
+        raw = raw[0]
+    declared = _text(raw).lower()
     if declared:
         if declared not in AUDIENCES:
             raise KbError(f"audience «{declared}» is not in D1 {list(AUDIENCES)}")
