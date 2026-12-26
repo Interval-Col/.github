@@ -38,6 +38,14 @@ class ProblemTest(unittest.TestCase):
         for code in ("P-SGI-210-01", "ANEXO-IT-MDG-423-01-02", "GU-EXC-441-01"):
             self.assertEqual(self.why(codigo=code, elaborado_por=""), "", code)
 
+    def test_a_bulk_loaded_source_code_skips_only_the_type_test(self):
+        self.assertEqual(self.why(codigo="ZZ-EXC-210-01", codigo_entrada="B"), "")
+        self.assertIn("tipo conocido", self.why(codigo="ZZ-EXC-210-01", codigo_entrada="A"))
+        self.assertIn("falta el código", self.why(codigo_entrada="B"))
+        why = self.why(codigo="ZZ-7", codigo_entrada="B")
+        self.assertIn("quién responde", why)
+        self.assertNotIn("tipo conocido", why)
+
     def test_no_code(self):
         self.assertIn("falta el código", self.why(owner="TI"))
 
@@ -53,6 +61,18 @@ class ProblemTest(unittest.TestCase):
         self.assertIn("tipo conocido", why)
         self.assertIn("quién responde", why)
         self.assertNotIn("\n", why)
+
+
+class OutputTest(unittest.TestCase):
+    def test_workflow_commands_are_escaped(self):
+        self.assertEqual(kb_check.escape("50%\r\n::x, y"), "50%25%0D%0A::x, y")
+        self.assertEqual(kb_check.escape("a:b,c%", prop=True), "a%3Ab%2Cc%25")
+
+    def test_a_document_that_is_not_utf8_is_a_message_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.md").write_bytes("código".encode("latin-1"))
+            [(rel, why)] = kb_check.check(Path(tmp), ["a.md"], TYPES, NUMBERS)
+        self.assertIn("UTF-8", why)
 
 
 class AddedTest(unittest.TestCase):

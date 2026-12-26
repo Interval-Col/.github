@@ -15,6 +15,8 @@ are the types; 3, 4 and 5 the numbers).
 - Who answers: `owner:`, or a process/area/service number in the code
   (`P-SGI-720-01` → 720). Signer fields are never required, and an open doubt in
   the text never blocks a draft.
+- A document loaded in bulk with `codigo_entrada: B` keeps the code of its source, so
+  its type is not tested. It still needs a code and someone who answers.
 
 Usage:
     kb_check.py --kb lch-kb --root . [--base HEAD^1] [--annex PATH] [--list] [--all]
@@ -112,7 +114,8 @@ def problem(meta: dict, types: set[str], numbers: set[str]) -> str:
                 "los tipos están en ANEXO-SOP-000-01, tablas 1 y 6.")
     segments = code.removeprefix("ANEXO-").split("-")
     missing = []
-    if segments[0] not in types:
+    # B = the bulk load kept the source's code, which need not be of the scheme.
+    if str(meta.get("codigo_entrada") or "").strip() != "B" and segments[0] not in types:
         missing.append(f"el código «{code}» no empieza por un tipo conocido. Usa uno de: "
                        f"{', '.join(sorted(types))} (ANEXO-SOP-000-01, tablas 1 y 6).")
     has_number = len(segments) > 2 and segments[2] in numbers
@@ -128,11 +131,19 @@ def check(root: Path, rels: list[str], types: set[str], numbers: set[str]) -> li
         try:
             meta, _ = split_frontmatter((root / rel).read_text(encoding="utf-8"), rel)
             why = problem(meta, types, numbers)
+        except UnicodeDecodeError:
+            why = "no se puede leer: guárdalo en UTF-8."
         except KbError as exc:
             why = f"no se puede leer el encabezado: {exc}"
         if why:
             failures.append((rel, why))
     return failures
+
+
+def escape(text: str, *, prop: bool = False) -> str:
+    """For a GitHub workflow command; `prop` for a property such as `file=`."""
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if prop else text
 
 
 def main() -> int:
@@ -156,14 +167,18 @@ def main() -> int:
         if args.list:
             print(f"hay={'true' if rels else 'false'}")
             return 0
-        types, numbers = read_annex(Path(args.annex or root / ANNEX).read_text(encoding="utf-8"))
+        annex = Path(args.annex or root / ANNEX)
+        try:
+            types, numbers = read_annex(annex.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            raise AnnexError(f"{annex} no está en UTF-8") from None
     except (OSError, RegistryError, KbError, AnnexError, subprocess.CalledProcessError) as exc:
-        print(f"::error::no se pudo revisar {args.kb}: {exc}", file=sys.stderr)
+        print(f"::error::{escape(f'no se pudo revisar {args.kb}: {exc}')}", file=sys.stderr)
         return 2
 
     failures = check(root, rels, types, numbers)
     for rel, why in failures:
-        print(f"::error file={rel}::{rel}: {why}")
+        print(f"::error file={escape(rel, prop=True)}::{escape(f'{rel}: {why}')}")
     print(f"{args.kb}: {len(rels)} documento(s) revisado(s), {len(failures)} con faltantes")
     return 1 if failures else 0
 
