@@ -24,6 +24,9 @@ What v5 adds, and why each piece exists:
 - **`content_hash`** per article (sha256 of `body_md`). `corpus_verify.py`
   compares it with the hash the embedder stored: an edited article keeps its
   slug, so a slug check passes on stale chunks.
+- **A `TRA` (work) document marked `vigente` never enters the index.** It is an
+  uncontrolled type: nobody signs it and it makes no rules, and `vigente` is what
+  consumers serve. Its drafts stay: no consumer serves them.
 - **`verificacion`**: optional questions with a known answer, from frontmatter:
 
       verificacion:
@@ -90,6 +93,8 @@ DEFAULT_REGISTRY = Path(__file__).resolve().parent.parent / "corpus-registry.yml
 
 _FM = re.compile(r"^---[ \t]*\n(.*?)\n---[ \t]*\n?(.*)$", re.S)
 _LINK = re.compile(r"(\[[^\]]*\]\()([^)\s#]+)(#[^)]*)?(\))")
+# The code of a work document, mistyped or not (case, separator, `ANEXO-` before it).
+_TRABAJO = re.compile(r"(?:ANEXO[-_ ])?TRA(?![A-Z0-9])")
 _HEADING = re.compile(r"^#{1,3} +(.+)$", re.M)
 _MD_STRIP = re.compile(r"[#>*`_\[\]()|]|!\[|--+")
 
@@ -311,6 +316,10 @@ def build(root: Path, kb: dict, source_commit: str = "local", warn=print) -> dic
                 if slug in aparte:
                     warn(f"{VERIFICACION_FILE}: the questions for {slug} are idle — it is "
                          f"`{STATUS_RETIRADO}`, so it is not in the index.")
+                continue
+            if status == STATUS_PUBLICABLE and _TRABAJO.match(_text(meta.get("codigo")).upper()):
+                warn(f"{slug}: a `TRA` (work) document cannot be `{STATUS_PUBLICABLE}` — "
+                     "left out of the index.")
                 continue
             body_md = rewrite_links(body, rel, indexed, blob).strip()
             article = {

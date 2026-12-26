@@ -1,6 +1,9 @@
 # Reusable: publish a KB — build its v5 index, ship its site image, tell its
 # consumers, and wait until they say they learned it.
 #
+# On a pull request it also refuses a NEW document with no known type or nobody who
+# answers for it (scripts/kb_check.py; only the KBs listed there).
+#
 # Task 1.3 of pharos-llm-proxy/plans/nerea-con-conocimiento-plan.md. Replaces
 # the three legs every KB repo carried by hand (biuman-kb, lch-kb `build-site.yml`):
 #
@@ -186,6 +189,67 @@ jobs:
           docker tag "$IMG:$SHA" "$REG/$IMG:latest"
           docker push "$REG/$IMG:latest"
           echo "superseded=false" >> "$GITHUB_OUTPUT"
+
+  # Its own job, on purpose: it holds the bot's private key, and `build` runs the PR's
+  # Dockerfile. Nothing depends on it.
+  new-documents:
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 10
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # On a PR, HEAD^1 is the base: what kb_check.py compares against.
+          fetch-depth: 2
+      - uses: actions/checkout@v7
+        with:
+          repository: Interval-Col/.github
+          ref: main
+          path: .corpus-org
+
+      - name: Does this PR add documents that need a type and an owner?
+        id: nuevos
+        env:
+          KB: ${{ inputs.kb }}
+        run: |
+          set -euo pipefail
+          python3 .corpus-org/scripts/kb_check.py --kb "$KB" --root . --list \
+            --registry .corpus-org/corpus-registry.yml >> "$GITHUB_OUTPUT"
+
+      # The coding annex lives in lch-kb; any other KB reads that one file from there.
+      - name: Token to read the coding annex
+        id: annex-token
+        if: steps.nuevos.outputs.hay == 'true' && inputs.kb != 'lch-kb'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.PHAROS_BOT_APP_ID }}
+          private-key: ${{ secrets.PHAROS_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: lch-kb
+          permission-contents: read
+
+      - uses: actions/checkout@v7
+        if: steps.annex-token.outcome == 'success'
+        with:
+          repository: ${{ github.repository_owner }}/lch-kb
+          token: ${{ steps.annex-token.outputs.token }}
+          persist-credentials: false
+          sparse-checkout: fase-0/ANEXO-SOP-000-01-tabla-de-codificacion.md
+          sparse-checkout-cone-mode: false
+          path: .corpus-annex
+
+      - name: Every new document has a known type and an owner
+        if: steps.nuevos.outputs.hay == 'true'
+        env:
+          KB: ${{ inputs.kb }}
+        run: |
+          set -euo pipefail
+          annex=fase-0/ANEXO-SOP-000-01-tabla-de-codificacion.md
+          [ "$KB" = lch-kb ] || annex=".corpus-annex/$annex"
+          python3 .corpus-org/scripts/kb_check.py --kb "$KB" --root . --annex "$annex" \
+            --registry .corpus-org/corpus-registry.yml
 
   # A superseded run tells nobody: its consumers would pull `:latest`, which is not
   # its content, and the newer run's verdict is the one that means something.

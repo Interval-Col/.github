@@ -179,6 +179,14 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(any("`obsoleto`" in w and "1 article(s)" in w for w in self.warnings), self.warnings)
         self.assertTrue(any("questions for guias/retirado are idle" in w for w in self.warnings))
 
+    def test_a_work_document_marked_vigente_is_never_indexed(self):
+        self.write("guias/tra.md", "title: T\nstatus: vigente\ncodigo: TRA-EXC-210-01\n")
+        self.write("guias/anexo.md", "title: A\nstatus: vigente\ncodigo: ANEXO-TRA-EXC-210-01\n")
+        self.write("guias/borrador.md", "title: B\nstatus: borrador\ncodigo: TRA-EXC-210-02\n")
+        self.write("guias/guia.md", "title: G\nstatus: vigente\ncodigo: GU-EXC-210-01\n")
+        self.assertEqual(sorted(self.by_slug(self.build())), ["guias/borrador", "guias/guia"])
+        self.assertEqual(sum("`TRA`" in w for w in self.warnings), 2, self.warnings)
+
     def test_the_real_registry_serves_cumplimiento_only_when_vigente(self):
         # gestion-documental plan 1.3 (W-R): synthetic articles, the REAL registry entry.
         kb = load_registry(REAL_REGISTRY)["kbs"]["lch-admin-kb"]
