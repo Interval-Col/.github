@@ -28,6 +28,8 @@ const props = withDefaults(defineProps<{
   /** For object items: the property that identifies a value (used for equality). */
   valueKey?: string
   placeholder?: string
+  /** Accessible name of the trigger when no visible label names it (e.g. a filter in a table header). */
+  ariaLabel?: string
   emptyText?: string
   /** Shows a select-all row above the options (all ⇄ none; indeterminate when some). */
   selectAll?: boolean
@@ -100,6 +102,7 @@ const errorMessage = computed(() => (typeof props.error === 'string' ? props.err
           variant="outline"
           :disabled="disabled"
           :aria-invalid="hasError || undefined"
+          :aria-label="ariaLabel || undefined"
           :title="triggerLabel || undefined"
           :class="cn('w-full justify-between gap-2 font-normal', hasError && 'border-destructive')"
         >
