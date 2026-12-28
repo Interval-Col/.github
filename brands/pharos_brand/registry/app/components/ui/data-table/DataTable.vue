@@ -87,7 +87,7 @@ const props = withDefaults(defineProps<{
 
 const DENSITY_PADDING = {
   amplia: 'py-3',
-  media: '',
+  media: 'py-2',
   compacta: 'py-1 text-[13px]',
 } as const
 
@@ -148,10 +148,15 @@ function ariaSort(col: DataTableColumn<T>): 'ascending' | 'descending' | 'none' 
 
 const alignClass = (col: DataTableColumn<T>): string => {
   const align = col.align ?? ((col.numeric || col.money) ? 'right' : 'left')
-  return align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : ''
+  // Explicit `text-left`: a bare <th> centres by default, and this table must not depend on the app's primitives.
+  return align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left'
 }
 
+// The table carries its own spacing and rules. Apps ship `ui/table` primitives that are either shadcn's
+// (padded) or bare on purpose; passing the base here looks the same with both, since cn() merges duplicates.
+const CELL_X = 'px-3'
 const cellBase = (col: DataTableColumn<T>): string => cn(
+  CELL_X,
   alignClass(col),
   (col.numeric || col.money) && 'font-mono',
   col.numeric && !col.money && 'font-medium text-foreground',
@@ -275,12 +280,12 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
     @pointerup="endResize"
     @pointercancel="endResize"
   >
-    <Table>
+    <Table class="w-full caption-bottom border-collapse text-sm">
       <TableHeader>
         <TableRow class="border-b-2 border-primary bg-muted hover:bg-muted">
           <TableHead
             v-if="hasExpansion"
-            :class="cn('w-8', stickyHeader && 'sticky top-0 z-10 bg-muted')"
+            :class="cn('w-8 px-2', stickyHeader && 'sticky top-0 z-10 bg-muted')"
           >
             <span class="sr-only">Detalle</span>
           </TableHead>
@@ -290,7 +295,7 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
             :aria-sort="ariaSort(col)"
             :style="widthOf(col) ? { width: `${widthOf(col)}px`, minWidth: `${widthOf(col)}px` } : undefined"
             :class="cn(
-              'relative text-xs font-semibold uppercase tracking-wide text-foreground',
+              'relative h-10 px-3 align-middle whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-foreground',
               stickyHeader && 'sticky top-0 z-10 bg-muted',
               alignClass(col),
               col.headClass,
@@ -333,8 +338,8 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
       >
         <!-- first load: skeleton rows -->
         <template v-if="loading && rows.length === 0">
-          <TableRow v-for="i in 5" :key="`skeleton-${i}`">
-            <TableCell v-for="n in columnCount" :key="n">
+          <TableRow v-for="i in 5" :key="`skeleton-${i}`" class="border-b border-border">
+            <TableCell v-for="n in columnCount" :key="n" class="px-3 py-2">
               <Skeleton class="h-4 w-full" />
             </TableCell>
           </TableRow>
@@ -348,11 +353,11 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
           <template v-for="segment in segments" :key="segmentKey(segment)">
             <TableRow
               v-if="segment.type === 'group'"
-              class="cursor-pointer bg-muted/60 hover:bg-muted"
+              class="cursor-pointer border-b border-border bg-muted/60 hover:bg-muted"
               @click="toggleGroup(segment.group.key)"
             >
-              <TableCell v-if="hasExpansion" class="w-8" />
-              <TableCell :colspan="columns.length" class="py-1.5">
+              <TableCell v-if="hasExpansion" class="w-8 px-2" />
+              <TableCell :colspan="columns.length" class="px-3 py-1.5">
                 <div class="flex items-center gap-2">
                   <ChevronRight
                     :size="14"
@@ -371,10 +376,10 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
 
             <template v-else>
               <TableRow
-                :class="cn(isSelected(segment.row, segment.index) && 'bg-muted', rowClass?.(segment.row))"
+                :class="cn('border-b border-border transition-colors hover:bg-muted/50', isSelected(segment.row, segment.index) && 'bg-muted', rowClass?.(segment.row))"
                 @click="emit('row-click', segment.row)"
               >
-                <TableCell v-if="hasExpansion" class="w-8 align-top">
+                <TableCell v-if="hasExpansion" class="w-8 px-2 py-2 align-baseline">
                   <button
                     v-if="expandable?.(segment.row)"
                     type="button"
@@ -395,7 +400,7 @@ function toggleCell(key: string | number, col: DataTableColumn<T>) {
                   v-for="col in columns"
                   :key="col.key"
                   :style="widthOf(col) ? { width: `${widthOf(col)}px`, maxWidth: `${widthOf(col)}px` } : undefined"
-                  :class="cn(cellBase(col), col.cellClass, densityClass, 'align-top', col.bar && 'relative')"
+                  :class="cn(cellBase(col), col.cellClass, densityClass, 'align-baseline', col.bar && 'relative')"
                 >
                   <!-- A bar column is a number: no truncation machinery, and the
                        value sits above the tint rather than behind it. -->
